@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import pytest
-from stim import Circuit
+from stim import Circuit, CircuitInstruction
 
 from mqt.qecc.circuit_synthesis.noise import (
     CircuitLevelNoise,
@@ -240,3 +240,51 @@ def test_composed_noise_model(circ_string, noise_models, expected_circ_string):
 
     # Check that the resulting circuit matches the expected circuit
     assert actual_circ_string.strip() == expected_circ_string.strip()
+
+
+def test_circuit_level_noise_on_plain_measurements() -> None:
+    """M, MX and MY get the measurement noise like MR."""
+    noisy = CircuitLevelNoise(p_tqg=0, p_sqg=0, p_meas=0.1, p_init=0).apply(Circuit("M 0\nMX 1\nMY 2"))
+    assert noisy == Circuit("M(0.1) 0\nMX(0.1) 1\nMY(0.1) 2")
+
+
+def test_circuit_level_noise_keeps_measurement_of_ideal_qubit() -> None:
+    """A measurement on an ideal qubit keeps its flip probability."""
+    noise = CircuitLevelNoise(p_tqg=0, p_sqg=0, p_meas=0.1, p_init=0, ideal_qubits={0})
+    assert noise.apply(Circuit("M(0.2) 0")) == Circuit("M(0.2) 0")
+
+
+@pytest.mark.parametrize("model", [CircuitLevelNoiseIdlingParallel, CircuitLevelNoiseIdlingSequential])
+def test_idle_noise_skips_ideal_qubits(model: type[CircuitLevelNoiseIdlingParallel]) -> None:
+    """Ideal qubits get no idle noise."""
+    noise = model(p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05, ideal_qubits={2})
+    noisy = noise.apply(Circuit("R 0 1 2\nCX 0 1\nCX 0 1"))
+    for instr in noisy:
+        if isinstance(instr, CircuitInstruction) and instr.name == "DEPOLARIZE1":
+            assert 2 not in [target.value for target in instr.targets_copy()]
+
+
+@pytest.mark.parametrize("model", [CircuitLevelNoiseIdlingParallel, CircuitLevelNoiseIdlingSequential])
+def test_idle_noise_keeps_gate_arguments(model: type[CircuitLevelNoiseIdlingParallel]) -> None:
+    """Noise channels and measurement flip probabilities of the input stay in the noisy circuit."""
+    noise = model(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0)
+    noisy = noise.apply(Circuit("R 0\nX_ERROR(0.1) 0\nCX 0 1"))
+    assert Circuit("X_ERROR(0.1) 0") == Circuit(str(noisy).split("\n")[2])
+
+
+def test_sequential_idle_noise_keeps_annotations() -> None:
+    """The sequential model keeps detectors and observables in place, so their record targets stay valid."""
+    circ = Circuit("R 0 1\nCX 0 1\nM 0 1\nDETECTOR rec[-1] rec[-2]\nOBSERVABLE_INCLUDE(0) rec[-1]")
+    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05)
+    noisy = noise.apply(circ)
+    assert [instr.name for instr in noisy][-2:] == ["DETECTOR", "OBSERVABLE_INCLUDE"]
+    assert noisy.num_detectors == 1
+    assert noisy.num_observables == 1
+    noisy.detector_error_model()
+
+
+def test_parallel_idle_noise_rejects_annotations() -> None:
+    """The parallel model moves instructions, so it rejects annotations with record targets."""
+    noise = CircuitLevelNoiseIdlingParallel(p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05)
+    with pytest.raises(ValueError, match="does not support DETECTOR"):
+        noise.apply(Circuit("R 0\nM 0\nDETECTOR rec[-1]"))

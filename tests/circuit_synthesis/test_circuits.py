@@ -836,3 +836,42 @@ def test_compose_cnot_circuits_keeps_idle_qubits() -> None:
     assert composed.num_qubits() == 6
     assert sorted(mapping1) == sorted(mapping2) == [0, 1, 2]
     assert sorted(composed.inputs()) == sorted([mapping1[0], mapping1[2], mapping2[0], mapping2[2]])
+
+
+@pytest.mark.parametrize(
+    ("circ", "match"),
+    [
+        ("H 0\nCX 0 1\nR 0", "reset after an earlier instruction"),
+        ("RY 0\nCX 0 1", "cannot contain RY"),
+        ("R 0\nCX 0 1\nM 1", "cannot contain M"),
+        ("R 0\nCX 0 1\nMR 1", "cannot contain MR"),
+    ],
+)
+def test_clifford_isometry_rejects_non_isometries(circ: str, match: str) -> None:
+    """A late reset, a reset in the Y basis or a measurement does not define a Clifford isometry."""
+    with pytest.raises(ValueError, match=match):
+        CliffordIsometry.from_stim_circuit(stim.Circuit(circ))
+
+
+def test_clifford_isometry_accepts_initial_resets() -> None:
+    """Resets before every other instruction on their qubit define the initializations."""
+    iso = CliffordIsometry.from_stim_circuit(stim.Circuit("R 0\nRX 2\nH 0\nCX 0 1\nCX 2 1"))
+    assert iso.inputs() == [1]
+
+
+def test_cnot_circuit_from_qiskit_keeps_idle_qubits() -> None:
+    """Qubits that no gate touches are idle inputs."""
+    qc = QuantumCircuit(3)
+    qc.cx(0, 1)
+    cnot_circuit = CNOTCircuit.from_qiskit_circuit(qc)
+    assert cnot_circuit.num_qubits() == 3
+    assert sorted(cnot_circuit.inputs()) == [0, 1, 2]
+
+
+def test_cnot_circuit_from_qiskit_accepts_an_iterator_of_initialized_qubits() -> None:
+    """The qubits to initialize can be given as a one-pass iterator."""
+    qc = QuantumCircuit(2)
+    qc.h(0)
+    qc.cx(0, 1)
+    cnot_circuit = CNOTCircuit.from_qiskit_circuit(qc, initialized_qubits=iter([0, 1]))
+    assert cnot_circuit.inputs() == []

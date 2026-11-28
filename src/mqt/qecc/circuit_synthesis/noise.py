@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 
 from stim import Circuit, CircuitInstruction
 
-from .circuit_utils import collect_circuit_layers, get_stim_qubit_values
+from .circuit_utils import _is_annotation, _tag_kwargs, collect_circuit_layers, get_stim_qubit_values
 from .definitions import STIM_MEASUREMENTS, STIM_RESETS, STIM_SQGS, STIM_TQGS
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -86,6 +86,9 @@ class CircuitLevelNoise(NoiseModel):
         - Measurements flip with probability p_meas (depolarizing noise before measuring).
         - Single-qubit gates are subject to depolarizing noise of strength p_sqg.
         - Two-qubit gates are subject to depolarizing noise of strength p_tqg.
+
+    On a noisy qubit, p_meas replaces the flip probability that a measurement already has. On an ideal qubit, the
+    measurement stays unchanged. Pauli product measurements (MPP), noise channels and annotations stay unchanged.
     """
 
     def __init__(
@@ -140,11 +143,12 @@ class CircuitLevelNoise(NoiseModel):
 
             elif name in STIM_MEASUREMENTS:
                 assert isinstance(op, CircuitInstruction)
+                args = op.gate_args_copy()
                 for targets in op.target_groups():
                     if not any(t in self.ideal_qubits for t in [trgt.qubit_value for trgt in targets]):
                         noisy_circ.append_operation(name, targets, self.p_meas)
                     else:
-                        noisy_circ.append_operation(name, targets)
+                        noisy_circ.append_operation(name, targets, args)
             else:
                 noisy_circ.append_operation(op)
         return noisy_circ
@@ -189,7 +193,13 @@ class CircuitLevelNoiseIdlingParallel(CircuitLevelNoise):
         self.p_idle = p_idle
 
     def apply(self, circ: Circuit) -> Circuit:
-        """Apply the noise model to a stim circuit."""
+        """Apply the noise model to a stim circuit.
+
+        Raises:
+            ValueError: If the circuit has an instruction that does not act on qubits only, for example ``DETECTOR``.
+                The layering moves instructions, so such an instruction would change its meaning.
+                Add annotations after applying the noise, or use :class:`CircuitLevelNoiseIdlingSequential`.
+        """
         layers = collect_circuit_layers(circ)
 
         if self.resets_alap:
@@ -237,14 +247,30 @@ class CircuitLevelNoiseIdlingSequential(CircuitLevelNoise):
         self.p_idle = p_idle
 
     def apply(self, circ: Circuit) -> Circuit:
-        """Apply the noise model to a stim circuit."""
+        """Apply the noise model to a stim circuit.
+
+        The gates keep their order, so annotations such as ``DETECTOR`` stay where they are and get no noise.
+
+        Raises:
+            ValueError: If the circuit has a ``REPEAT`` block.
+        """
         layers = []
 
         for op in circ:
+            if op.name == "REPEAT":
+                msg = "CircuitLevelNoiseIdlingSequential does not support REPEAT blocks."
+                raise ValueError(msg)
             assert isinstance(op, CircuitInstruction)
+            if op.name == "TICK":
+                continue
+            if _is_annotation(op):
+                layer_circ = Circuit()
+                layer_circ.append(op)
+                layers.append(layer_circ)
+                continue
             for grp in op.target_groups():
                 layer_circ = Circuit()
-                layer_circ.append(op.name, grp)
+                layer_circ.append(CircuitInstruction(op.name, grp, op.gate_args_copy(), **_tag_kwargs(op)))
                 layers.append(layer_circ)
 
         if self.resets_alap:
@@ -261,6 +287,9 @@ def _add_idling_noise_to_layers_alap(
     uninitialized_qubits = set(range(n_qubits))
 
     for layer in layers:
+        if _is_annotation_layer(layer):
+            noisy_circ += layer
+            continue
         idling = _get_idle_qubits_layer(layer, n_qubits) - uninitialized_qubits
         non_idling = _get_non_idle_qubits_layer(layer)
         resets = _get_reset_qubits_layer(layer)
@@ -271,7 +300,7 @@ def _add_idling_noise_to_layers_alap(
         uninitialized_qubits -= non_idling_non_resets
         initialized_qubits = initialized_qubits.union(non_idling_non_resets)
 
-        for q in idling:
+        for q in sorted(idling - noise.ideal_qubits):
             noisy_layer.append_operation("DEPOLARIZE1", q, p_idle)
 
         noisy_circ += noisy_layer
@@ -286,6 +315,9 @@ def _add_idling_noise_to_layers_asap(
     uninitialized_qubits = set(range(n_qubits))
 
     for layer in layers:
+        if _is_annotation_layer(layer):
+            noisy_circ += layer
+            continue
         idling = _get_idle_qubits_layer(layer, n_qubits) - uninitialized_qubits
         non_idling = _get_non_idle_qubits_layer(layer)
 
@@ -293,11 +325,16 @@ def _add_idling_noise_to_layers_asap(
 
         uninitialized_qubits -= non_idling
 
-        for q in idling:
+        for q in sorted(idling - noise.ideal_qubits):
             noisy_layer.append_operation("DEPOLARIZE1", q, p_idle)
 
         noisy_circ += noisy_layer
     return noisy_circ
+
+
+def _is_annotation_layer(circ: Circuit) -> bool:
+    """Return True if the layer consists of one annotation, which gets no noise and takes no time."""
+    return len(circ) == 1 and isinstance(circ[0], CircuitInstruction) and _is_annotation(circ[0])
 
 
 def _get_reset_qubits_layer(circ: Circuit) -> set[int]:
