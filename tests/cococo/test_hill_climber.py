@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from mqt.qecc.cococo import hill_climber, layouts
+from mqt.qecc.cococo import circuit_construction, hill_climber, layouts
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from mqt.qecc.cococo.types import pos
 
 
@@ -388,3 +390,32 @@ def hillclimbing_run():
     )
     assert best_score1 == 11, "scores do not match (parallel)"
     assert best_score2 == 11, "scores do not match (non parallel)"
+
+
+def _restart_test_hill_climber() -> hill_climber.HillClimbing:
+    """Return a HillClimbing instance whose restarts only draw an initial layout."""
+    g, data_qubit_locs, _ = layouts.gen_layout_scalable("row", 2, 4, [], remove_edges=True)
+    q = len(data_qubit_locs)
+    circuit: list[tuple[int, int] | int] = list(circuit_construction.generate_max_parallel_circuit(q, 2 * q, seed=3))
+    return hill_climber.HillClimbing(
+        max_restarts=6,
+        max_iterations=0,
+        circuit=circuit,
+        metric="crossing",
+        t=2,
+        custom_layout=[data_qubit_locs, g],
+        use_dag=False,
+        valid_path="cc",
+        seed=11,
+    )
+
+
+def test_parallel_restarts_draw_the_same_initial_layouts_as_sequential_restarts(tmp_path: Path) -> None:
+    """Each restart draws its own initial layout, also when the restarts run in worker processes."""
+    prefix = str(tmp_path) + "/"
+    _, _, _, hist_seq = _restart_test_hill_climber().run(prefix, "seq", parallel=False, processes=2)
+    _, _, _, hist_par = _restart_test_hill_climber().run(prefix, "par", parallel=True, processes=2)
+    seq_inits = [hist_seq[restart]["layout_init"] for restart in range(6)]
+    par_inits = [hist_par[restart]["layout_init"] for restart in range(6)]
+    assert len({str(sorted(layout.items(), key=str)) for layout in seq_inits}) > 1
+    assert par_inits == seq_inits

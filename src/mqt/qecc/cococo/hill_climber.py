@@ -71,8 +71,10 @@ class HillClimbing:
             possible_factory_positions: possible locations for the factories (must follow nx labeling of hex. lattice and must be placed outside the generated layout). Defaults to None.
             num_factories: Number of factories to be used (subset of possible_factory_positions). Defaults to None.
             optimize_factories: decides whether factories are optimized or not. Defaults to false.
-            seed: seed for random stuff
+            seed: seed for random stuff. Each restart derives its own random number generator from this seed and
+                the restart index, so sequential and parallel runs draw the same initial layouts.
         """
+        self.seed = seed
         rng = random.Random(seed)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
         self.rng = rng
         # if circuit includes also single ints (i.e. T gates on qubit i), then ensure, that possible_factory_positions and num_factories are not None
@@ -189,11 +191,21 @@ class HillClimbing:
 
     def gen_random_qubit_assignment(
         self,
+        rng: random.Random | None = None,
     ) -> dict[int | str, tuple[int, int] | list[tuple[int, int]]]:
-        """Yields a random qubit assignment given the `data_qubit_locs`."""
+        """Yields a random qubit assignment given the `data_qubit_locs`.
+
+        Args:
+            rng: The random number generator to use. Defaults to the generator of the instance.
+
+        Returns:
+            The qubit assignment and the factory positions.
+        """
+        if rng is None:
+            rng = self.rng
         layout: dict[int | str, tuple[int, int] | list[tuple[int, int]]] = {}
         perm = list(range(self.q))
-        self.rng.shuffle(perm)
+        rng.shuffle(perm)
         for i, j in zip(
             perm, self.data_qubit_locs, strict=False
         ):  # this also respects custom layouts, because we adapted self.data_qubit_locs in case of layout_type="custom"
@@ -204,7 +216,7 @@ class HillClimbing:
         if any(type(el) is int for el in self.circuit):  # pragma: no cover
             possible_factory_positions = cast("list[tuple[int,int]]", self.possible_factory_positions)
             num_factories = cast("int", self.num_factories)
-            factory_positions = self.rng.sample(possible_factory_positions, num_factories)
+            factory_positions = rng.sample(possible_factory_positions, num_factories)
         layout.update({"factory_positions": factory_positions})
 
         return layout
@@ -248,7 +260,9 @@ class HillClimbing:
         Returns:
             Tuple of (restart index, best solution, best score, history for this restart)
         """
-        current_solution = self.gen_random_qubit_assignment()
+        # A generator per restart gives distinct initial layouts also when the restarts run in worker processes.
+        restart_rng = random.Random(f"{self.seed}-{restart}")  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+        current_solution = self.gen_random_qubit_assignment(restart_rng)
         current_score = self.evaluate_solution(current_solution)
         history_temp: HistoryTemp = {
             "scores": [],

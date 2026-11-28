@@ -15,7 +15,6 @@ import logging
 import pathlib
 import pickle  # ruff:ignore[suspicious-pickle-import]
 import random
-import sys
 import warnings
 from typing import TYPE_CHECKING, Any, cast
 
@@ -34,11 +33,10 @@ if TYPE_CHECKING:
     from .types import VdpDict
 
 logger = logging.getLogger(__name__)
-if not logger.handlers:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
-    logger.addHandler(handler)
-logger.setLevel(logging.INFO)
+
+
+class RoutingError(RuntimeError):
+    """The router could not produce a schedule that implements the input circuit."""
 
 
 def _save_schedule(schedule: Any, path: str | os.PathLike[str] | None) -> None:  # ruff:ignore[any-type]
@@ -502,7 +500,7 @@ class BasicRouter:
                     logger.info("paths do not occupy logical pos (:")
             elif tst.check_path_on_logical_st(vdp_layers, logical_pos):
                 logger.info("paths do not occupy logical pos (:")
-            if tst.test_times_t_gates_st(vdp_layers, self.t, self.factory_pos):
+            if tst.check_times_t_gates_st(vdp_layers, self.t, self.factory_pos):
                 logger.info("Reset times make sense, all good(:")
 
         return vdp_layers, factory_times_temp
@@ -655,13 +653,21 @@ class TeleportationRouter(BasicRouter):
             factory_pos: Positions of the factories. Also from mqt.cococo.layouts
             valid_path: Either "cc" or "sc" for color code and surface code. However, revisit usefulness of "sc".
             t: Reset time for the factories
-            metric: Either "exact" or "crossing", but it is recommended to use "exact". Using "crossing" is not safe (as it is not tested and not fully implemented.)
+            metric: Must be "exact". The "crossing" metric is not finished for this router.
             use_dag: Determines whether DAG structure from qiskit is used or naive sequential layering. It is recommended to use `True`.
-            seed: Seed for the randomized parts in the optimization.
+            seed: Seed for the randomized parts in the optimization. The router uses its own random number generator,
+                so the result depends only on this seed and not on the state of the global `random` module.
+
+        Raises:
+            ValueError: If `metric` is not "exact".
         """
+        if metric != "exact":
+            msg = f"TeleportationRouter supports only metric='exact', but got metric={metric!r}."
+            raise ValueError(msg)
         super().__init__(g, logical_pos, factory_pos, valid_path, t, metric, use_dag)
         self.seed = seed
-        random.seed(seed)
+        self.rng = random.Random(seed)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+        self._optimized = False
 
     def initialize_steiner(
         self,
@@ -720,7 +726,7 @@ class TeleportationRouter(BasicRouter):
             path = path[  # ruff:ignore[redefined-loop-name]
                 1:-1
             ]  # remove last and first node from the list because those are logical data patches
-            random.shuffle(path)
+            self.rng.shuffle(path)
             if steiner_init_type == "full_random":
                 for node_on_path in path:  # loop in case a random node has  no other reachable nodes
                     # determine all reachable nodes from that chosen node
@@ -731,7 +737,7 @@ class TeleportationRouter(BasicRouter):
                 if not flag:
                     continue  # skip this path if no reachable node found
                 # select a random reachable node
-                terminal_node: pos = random.choice(reachable_nodes)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+                terminal_node: pos = self.rng.choice(reachable_nodes)
                 # determine the path between the node which is ensured on the path and the terminal
                 path_steiner: list[pos] = nx.dijkstra_path(g_temp_temp, node_on_path, terminal_node)
                 paths_lst_temp: list[list[pos]] = []  # collect all paths from path1[1:-1] to new_terminal
@@ -745,7 +751,7 @@ class TeleportationRouter(BasicRouter):
                     path_steiner = min(paths_lst_temp, key=len)
             elif steiner_init_type == "on_path_random":
                 # just choose a random terminal ON the path
-                terminal_node = random.choice(path)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+                terminal_node = self.rng.choice(path)
                 # terminal on the path does not need an extended path, but list should not be empty, otherwise error.
                 path_steiner = [terminal_node]
             else:
@@ -837,7 +843,7 @@ class TeleportationRouter(BasicRouter):
                 break
             path_terminal: list[pos] = []
             while True:
-                new_terminal = random.choice(list(neighborhood))  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+                new_terminal = self.rng.choice(list(neighborhood))
                 if new_terminal == terminal:  # do not want same terminal again
                     continue
                 try:
@@ -1050,7 +1056,7 @@ class TeleportationRouter(BasicRouter):
                 if len(key_candidate) == 3:
                     (a, b, terminal) = key_candidate
                     # randomly choose whether we shift control to ancilla or target to ancilla
-                    move_type = random.choice(["target", "control"])  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+                    move_type = self.rng.choice(["target", "control"])
                     move_type_lst_temp.update({(a, b, terminal): move_type})
                     if move_type == "target":
                         for j, next_layer in enumerate(next_layers_copy):  # update all future layers
@@ -1098,7 +1104,7 @@ class TeleportationRouter(BasicRouter):
             # except ValueError:
             #    continue #skip if some config locks the qubits such that you cannot even evaluate count crossings
             delta = candidate_cost - cost
-            if delta < 0 or random.random() < np.exp(-delta / T):  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+            if delta < 0 or self.rng.random() < np.exp(-delta / T):
                 steiner_dct, cost = candidate, candidate_cost
                 if cost < best_cost:  # update the best cost
                     best_steiner, best_cost = steiner_dct.copy(), cost
@@ -1431,9 +1437,20 @@ class TeleportationRouter(BasicRouter):
             stimtest: If True, at the end of the computation the schedule is sanity checked. Defaults to False but recommended to use.
             schedule_path: If given, the schedule computed so far is saved to this file with `pickle` after each step. Defaults to None, which saves no file.
 
+        Each router supports one call of this method, because the call moves the logical qubits of the router and
+        changes its factory times. Create a new router for each call.
+
         Returns:
             schedule and improvement_history.
+
+        Raises:
+            RuntimeError: If this method was already called on this router.
+            RoutingError: If the routing gets stuck, or if the schedule does not implement the circuit.
         """
+        if self._optimized:
+            msg = "optimize_layers was already called on this router. Create a new TeleportationRouter for each call."
+            raise RuntimeError(msg)
+        self._optimized = True
         if idle_move_type not in {"asap", "later"}:
             msg = "`move_idle_type` must be `asap` or `later`"  # pragma: no cover
             raise ValueError(msg)
@@ -1485,11 +1502,8 @@ class TeleportationRouter(BasicRouter):
             if len(vdp_dict) == 0:
                 no_progress_counter += 1
             if no_progress_counter > self.t:
-                warnings.warn(
-                    "For more than t (=reset time) layers you could not route anything. Most likely a qubit you need got locked in.",
-                    stacklevel=2,
-                )
-                return schedule, improvement_history
+                msg = "For more than t (=reset time) layers you could not route anything. Most likely a qubit you need got locked in."
+                raise RoutingError(msg)
             if len(layers) == 1 and len(terminal_pairs_remainder) == 0:
                 # no more steiner tree needed
                 schedule_temp["vdp_dict"] = vdp_dict
@@ -1888,24 +1902,22 @@ class TeleportationRouter(BasicRouter):
             _save_schedule(schedule, schedule_path)
 
         if not tst.check_num_gates(terminal_pairs, schedule):
-            warnings.warn(
-                "The number of input gates and the routed gates in the schedule do NOT coincide!!", stacklevel=2
-            )
-        else:
-            logger.info("Number of gates in schedule and initial terminal_pairs coincides (:")
+            msg = "The number of input gates and the number of routed gates in the schedule differ."
+            raise RoutingError(msg)
+        logger.info("Number of gates in schedule and initial terminal_pairs coincides (:")
 
         if stimtest:
-            if tst.check_order_dyn_gates(terminal_pairs, schedule):
-                logger.info("Stim test succeeded: Pushing gates does not cause trouble(:")
-            else:
-                warnings.warn("Stim test failed: Pushing gates causes trouble):", stacklevel=2)
+            if not tst.check_order_dyn_gates(terminal_pairs, schedule):
+                msg = "Stim test failed: the schedule does not implement the input circuit."
+                raise RoutingError(msg)
+            logger.info("Stim test succeeded: Pushing gates does not cause trouble(:")
 
         # test whether something overlapping
         if tst.check_duplicate_nodes_per_layer(schedule):
             logger.info("No duplicates found in any layer of the schedule - hence all good(:")
         if tst.check_path_on_logical(schedule):
             logger.info("No path/tree is placed on a logical pos. All good(:")
-        if tst.test_times_t_gates_opt(schedule, self.t, self.factory_pos):
+        if tst.check_times_t_gates_opt(schedule, self.t, self.factory_pos):
             logger.info("All good with the reset times (:")
 
         return schedule, improvement_history

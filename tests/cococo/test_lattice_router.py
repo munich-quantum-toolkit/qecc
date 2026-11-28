@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import importlib
+import logging
 import pickle  # ruff:ignore[suspicious-pickle-import]
+import random
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -18,7 +21,10 @@ import mqt.qecc.cococo.utils_routing as utils
 from mqt.qecc.cococo import circuit_construction, layouts
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
+
+    import pytest_mock
 
     from mqt.qecc.cococo.types import Layout, pos
 
@@ -313,3 +319,123 @@ def test_count_crossings():
 
     crossings_lst = router.count_crossings_per_layer(layers_3, t_crossings=True)
     assert sum(crossings_lst) == 4, "count_crossings_per_layer is wrong."
+
+
+def _small_router_setup(
+    seed: int = 7, metric: str = "exact", num_gates: int = 9
+) -> tuple[utils.TeleportationRouter, Sequence[pos | tuple[pos, pos]], dict[int, pos]]:
+    """Return a TeleportationRouter, a circuit with T gates and the layout for a small triple layout."""
+    factories: list[pos] = [(22, 2), (5, -2), (10, -2), (9, 4), (17, -2)]
+    g, data_qubit_locs, _factory_ring = layouts.gen_layout_scalable("triple", 2, 2, factories, False)
+    layout = dict(enumerate(data_qubit_locs))
+    pairs = circuit_construction.generate_random_circuit(len(data_qubit_locs), num_gates, tgate=True, ratio=0.8, seed=3)
+    terminal_pairs = layouts.translate_layout_circuit(pairs, cast("Layout", layout))
+    router = utils.TeleportationRouter(
+        g, data_qubit_locs, factories, valid_path="cc", t=4, metric=metric, use_dag=True, seed=seed
+    )
+    return router, terminal_pairs, layout
+
+
+def _optimize(
+    router: utils.TeleportationRouter,
+    terminal_pairs: Sequence[pos | tuple[pos, pos]],
+    layout: dict[int, pos],
+    stimtest: bool = False,
+    max_iters: int = 5,
+) -> list[dict[str, object]]:
+    """Run optimize_layers with small settings and return the schedule."""
+    schedule, _ = router.optimize_layers(
+        terminal_pairs,
+        layout,
+        max_iters=max_iters,
+        T_start=100.0,
+        T_end=0.1,
+        alpha=0.95,
+        radius=10,
+        k_lookahead=5,
+        steiner_init_type="full_random",
+        jump_harvesting=True,
+        reduce_steiner=True,
+        idle_move_type="later",
+        stimtest=stimtest,
+    )
+    return cast("list[dict[str, object]]", schedule)
+
+
+def test_teleportationrouter_rejects_crossing_metric() -> None:
+    """The crossing metric is not finished for the TeleportationRouter."""
+    with pytest.raises(ValueError, match="metric='exact'"):
+        _small_router_setup(metric="crossing")
+
+
+def test_teleportationrouter_depends_only_on_its_seed() -> None:
+    """The schedule depends on the seed of the router and not on the global random state."""
+    # This circuit and number of iterations are large enough that the random choices change the schedule.
+    schedules = []
+    for global_seed in range(3):
+        router, terminal_pairs, layout = _small_router_setup(seed=3, num_gates=20)
+        random.seed(global_seed)
+        schedules.append(_optimize(router, terminal_pairs, layout, max_iters=20))
+    assert schedules[1] == schedules[0]
+    assert schedules[2] == schedules[0]
+
+    router, terminal_pairs, layout = _small_router_setup(seed=4, num_gates=20)
+    assert _optimize(router, terminal_pairs, layout, max_iters=20) != schedules[0]
+
+
+def test_teleportationrouter_keeps_global_random_state() -> None:
+    """Building and running the router does not change the state of the global random module."""
+    random.seed(123)
+    state = random.getstate()
+    router, terminal_pairs, layout = _small_router_setup()
+    _optimize(router, terminal_pairs, layout)
+    assert random.getstate() == state
+
+
+def test_optimize_layers_runs_once_per_router() -> None:
+    """A second call on the same router raises, because the first call moved the qubits of the router."""
+    router, terminal_pairs, layout = _small_router_setup()
+    _optimize(router, terminal_pairs, layout)
+    with pytest.raises(RuntimeError, match="already called"):
+        _optimize(router, terminal_pairs, layout)
+
+
+def test_optimize_layers_raises_for_wrong_gate_count(mocker: pytest_mock.MockerFixture) -> None:
+    """A schedule with the wrong number of gates is an error, not a warning."""
+    mocker.patch.object(utils.tst, "check_num_gates", return_value=False)
+    router, terminal_pairs, layout = _small_router_setup()
+    with pytest.raises(utils.RoutingError, match="number of"):
+        _optimize(router, terminal_pairs, layout)
+
+
+def test_optimize_layers_raises_for_failed_stim_test(mocker: pytest_mock.MockerFixture) -> None:
+    """A schedule that fails the stim test is an error, not a warning."""
+    mocker.patch.object(utils.tst, "check_order_dyn_gates", return_value=False)
+    router, terminal_pairs, layout = _small_router_setup()
+    with pytest.raises(utils.RoutingError, match="Stim test failed"):
+        _optimize(router, terminal_pairs, layout, stimtest=True)
+
+
+def test_optimize_layers_raises_when_routing_is_stuck(mocker: pytest_mock.MockerFixture) -> None:
+    """If no gate can be routed for more than t layers, the router raises instead of returning a partial schedule."""
+    router, terminal_pairs, layout = _small_router_setup()
+
+    def route_nothing(
+        layer: Sequence[pos | tuple[pos, pos]], logical_pos: list[pos] | None, factory_times: dict[pos, int]
+    ) -> tuple[dict[object, object], list[pos | tuple[pos, pos]], dict[pos, int]]:
+        del logical_pos
+        return {}, list(layer), factory_times
+
+    mocker.patch.object(router, "find_max_vdp_set", side_effect=route_nothing)
+    with pytest.raises(utils.RoutingError, match="could not route anything"):
+        _optimize(router, terminal_pairs, layout)
+
+
+def test_import_configures_no_logging() -> None:
+    """Importing cococo adds no log handler and sets no log level, so the application controls the logging."""
+    module_logger = logging.getLogger(utils.__name__)
+    module_logger.handlers.clear()
+    module_logger.setLevel(logging.NOTSET)
+    importlib.reload(utils)
+    assert module_logger.handlers == []
+    assert module_logger.level == logging.NOTSET

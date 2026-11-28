@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import random
 from typing import TYPE_CHECKING, cast
 
 from mqt.qecc.cococo import circuit_construction, dag_helper, layouts
@@ -206,3 +207,13 @@ def test_remainder_dag_helper():
     ]
 
     assert layers_updated == layers_updated_aim, "Pushing into DAG does not work as anticipated."
+
+
+def test_sequential_circuit_dag_depends_only_on_its_seed() -> None:
+    """The same seed gives the same circuit, whatever the state of the global random module."""
+    circuits = []
+    for global_seed in range(4):
+        random.seed(global_seed)
+        _, pairs = circuit_construction.create_random_sequential_circuit_dag(j=3, q=10, num_gates=30, seed=1)
+        circuits.append(pairs)
+    assert all(circuit == circuits[0] for circuit in circuits)
