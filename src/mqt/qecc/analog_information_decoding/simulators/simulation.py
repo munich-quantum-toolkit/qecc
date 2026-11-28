@@ -73,7 +73,18 @@ class SingleShotSimulator:
         analog_tg: bool = False,
         **kwargs: Any,  # ruff:ignore[any-type]
     ) -> None:
-        """Initialize simulator."""
+        """Initialize simulator.
+
+        Raises:
+            NotImplementedError: If ``analog_info`` is True. MQT QECC has no soft-information decoder for the analog
+                syndrome. Use ``analog_tg`` for analog syndrome decoding.
+        """
+        if analog_info:
+            msg = (
+                "analog_info=True needs a soft-information decoder, which MQT QECC does not implement. "
+                "Use analog_tg=True to decode the analog syndrome with the analog Tanner graph."
+            )
+            raise NotImplementedError(msg)
         set_seed(seed)
         self.codename = codename
         self.data_err_rate = per
@@ -266,8 +277,7 @@ class SingleShotSimulator:
         """Single stage decoding of the given syndromes.
 
         If meta checks are activated, we apply the single-stage decoding method.
-        This is complemented by either analog_tg decoding or analog_info decoding (or standard decoding) of the
-        single stage matrix.
+        This is complemented by either analog_tg decoding or standard decoding of the single stage matrix.
 
         Otherwise, we apply the decoding methods to the standard check matrices, hence the meta code is not used.
         """
@@ -321,7 +331,7 @@ class SingleShotSimulator:
         """Decoding of syndrome without meta checks.
 
         In case analog_tg is active, we use the analog tanner graph decoding method, which uses the analog syndrome.
-        Otherwise, we decode the standard check matrix with BPOSD, or the AI decoder in case analog_info is active.
+        Otherwise, we decode the standard check matrix with BPOSD.
         """
         if self.analog_tg:
             decoded = self._analog_tg_decoding(
@@ -349,8 +359,6 @@ class SingleShotSimulator:
 
         If analog_tg is active, we use the analog tanner graph decoding method, which uses the analog syndrome to
         initialize the virtual nodes s.t. they contain the soft info.
-
-        If analog_info is active, we use the analog_info decoder on the single-stage matrix.
 
         Otherwise, standard single-stage decoding is applied
         """
@@ -411,7 +419,6 @@ class SingleShotSimulator:
         If analog_tg is used for decoding, the analog syndrome is used to initialize the BP decoder and the
         thresholded (repaired) syndrome is used as input.
 
-        In case analog_info is activated x_bpd/z_bpd have been set accordinlgy in the setup() method.
         """
         if self.x_meta and self.Mx is not None:
             # Mx corrects failures of Hx and Mz corrects failures of Mz
@@ -438,14 +445,14 @@ class SingleShotSimulator:
                 decoder=self.x_abpd,
                 hard_syndrome=x_syndrome_repaired,
                 analog_syndrome=x_syndrome_w_err,
-                bit_err_channel=self.z_bit_err_channel + self.y_bit_err_channel,
+                bit_err_channel=self.x_bit_err_channel + self.y_bit_err_channel,
                 sigma=self.sigma_x,
             )
             z_decoded = self._analog_tg_decoding(
                 decoder=self.z_abpd,
                 hard_syndrome=z_syndrome_repaired,
                 analog_syndrome=z_syndrome_w_err,
-                bit_err_channel=self.x_bit_err_channel + self.y_bit_err_channel,
+                bit_err_channel=self.z_bit_err_channel + self.y_bit_err_channel,
                 sigma=self.sigma_z,
             )
         else:
@@ -508,8 +515,6 @@ class SingleShotSimulator:
         there is a meta code for the respective side.
         * BPOSD decoders for the check matrices Hx/Hz are set up for the last, perfect round
         * In case analog_tg is activated, BPOSD for the analog tanner graph is setup
-        * If analog_info is active, SI-decoder is used to decode single-stage matrices and standard check matrices
-        instead of BPOSD.
         """
         # X-syndrome sx = Hz*ex
         # x_syndr_error == error on Hz => corrected with Mz
@@ -654,11 +659,7 @@ class SingleShotSimulator:
         # sigma: float = 0.0,
         # analog_info: bool = False,
     ) -> Any:  # ruff:ignore[any-type]
-        """Initialize decoder objects.
-
-        If analog_info is activated, the SoftInfoBpDecoder is used instead of the BPOSD decoder.
-        Note that analog_info and analog_tg cannot be used simultaneously.
-        """
+        """Initialize a BP+OSD decoder for the given check matrix and channel probabilities."""
         return BpOsdDecoder(
             pcm=pcm.astype(np.int_),
             channel_probs=channel_probs,

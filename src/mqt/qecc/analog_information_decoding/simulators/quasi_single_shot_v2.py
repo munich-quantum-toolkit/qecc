@@ -75,8 +75,11 @@ class QssSimulator:
         :param check_side: side of the check (X or Z)
         :param seed: random seed
         :param analog_tg: switch analog decoding on/off
-        :param repetitions: number of total syndrome measurements, i.e., total time steps. Must be even.
-        :param rounds: number of decoding runs, i.e., number of times we slide the window - 1
+        :param repetitions: number of syndrome measurements in the decoding window. Must be even and positive.
+        :param rounds: number of syndrome measurements in the simulation. The last measurement is perfect. The decoder
+            runs when the window is full, first after ``repetitions`` measurements and then after every
+            ``repetitions / 2`` further measurements. The last run must contain the last measurement, so ``rounds``
+            must equal ``repetitions + j * repetitions / 2`` for an integer ``j >= 0``.
         :param experiment: name of experiment, for outpath creation
         :param kwargs:
         """
@@ -93,16 +96,19 @@ class QssSimulator:
         self.eb_precision = kwargs.get("eb_precision", 1e-2)
         self.analog_tg = analog_tg
         self.repetitions = repetitions
-        if repetitions % 2 != 0:
-            msg = "repetitions must be even"
+        if repetitions <= 0 or repetitions % 2 != 0:
+            msg = f"repetitions must be even and positive, got {repetitions}"
+            raise ValueError(msg)
+
+        if rounds < repetitions or (rounds - repetitions) % (repetitions // 2) != 0:
+            msg = (
+                f"rounds must equal repetitions + j * repetitions / 2 for an integer j >= 0, so that the decoder "
+                f"decodes the last syndrome measurement. Got rounds={rounds} and repetitions={repetitions}."
+            )
             raise ValueError(msg)
 
         if self.decoding_method not in {"bposd", "matching"}:
             msg = "Decoding method must be either bposd or matching"
-            raise ValueError(msg)
-
-        if self.repetitions % 2 != 0:
-            msg = "Repetitions must be even!"
             raise ValueError(msg)
 
         self.rounds = rounds
