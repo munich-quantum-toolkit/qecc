@@ -439,3 +439,17 @@ def test_import_configures_no_logging() -> None:
     importlib.reload(utils)
     assert module_logger.handlers == []
     assert module_logger.level == logging.NOTSET
+
+
+def test_factory_waits_do_not_count_as_stuck_routing() -> None:
+    """Waiting for a factory between T gates is progress, not a locked qubit."""
+    factories: list[pos] = [(22, 2)]
+    g, data_qubit_locs, _factory_ring = layouts.gen_layout_scalable("triple", 2, 2, factories, False)
+    layout = dict(enumerate(data_qubit_locs))
+    pairs: list[tuple[int, int] | int] = [(0, 1), 0, 0, 0, (1, 2)]
+    terminal_pairs = layouts.translate_layout_circuit(pairs, cast("Layout", layout))
+    router = utils.TeleportationRouter(
+        g, data_qubit_locs, factories, valid_path="cc", t=4, metric="exact", use_dag=False, seed=1
+    )
+    schedule = _optimize(router, terminal_pairs, layout, stimtest=True, max_iters=0)
+    assert schedule

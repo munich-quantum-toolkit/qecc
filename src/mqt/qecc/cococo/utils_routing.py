@@ -1499,8 +1499,11 @@ class TeleportationRouter(BasicRouter):
                 len(terminal_pairs_remainder),
                 len(layers),
             )
+            # count consecutive iterations that route nothing; a factory reset takes at most t iterations
             if len(vdp_dict) == 0:
                 no_progress_counter += 1
+            else:
+                no_progress_counter = 0
             if no_progress_counter > self.t:
                 msg = "For more than t (=reset time) layers you could not route anything. Most likely a qubit you need got locked in."
                 raise RoutingError(msg)
