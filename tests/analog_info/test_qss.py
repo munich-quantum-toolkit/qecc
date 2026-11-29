@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import numpy as np
@@ -36,9 +36,7 @@ def code_params() -> dict[str, int]:
     return {"n": 7, "k": 3, "d": 2}
 
 
-@pytest.fixture
-def qss_simulator(pcm: NDArray[np.int32], code_params: dict[str, int]) -> QssSimulator:
-    """Return QSS simulator object."""
+def _qss_simulator(pcm: NDArray[np.int32], code_params: dict[str, int], repetitions: int, rounds: int) -> QssSimulator:
     return QssSimulator(
         pcm=pcm,
         per=0.1,
@@ -48,10 +46,17 @@ def qss_simulator(pcm: NDArray[np.int32], code_params: dict[str, int]) -> QssSim
         codename="test",
         bp_params=BpParams(osd_order=0, osd_method="osd0"),
         outpath="./results",
-        repetitions=2,
+        repetitions=repetitions,
         code_params=code_params,
-        rounds=1,
+        rounds=rounds,
+        analog_tg=True,
     )
+
+
+@pytest.fixture
+def qss_simulator(pcm: NDArray[np.int32], code_params: dict[str, int]) -> QssSimulator:
+    """Return QSS simulator object."""
+    return _qss_simulator(pcm, code_params, repetitions=2, rounds=2)
 
 
 def test_err_channel_setup(qss_simulator: QssSimulator) -> None:
@@ -83,3 +88,40 @@ def test_single_sample(qss_simulator: QssSimulator) -> None:
     assert res is not None
     assert res["pers"] == pytest.approx(0.1)
     assert res["code_N"] == 7
+
+
+@pytest.mark.parametrize(
+    ("repetitions", "rounds"),
+    [(0, 0), (3, 3), (2, 1), (4, 3), (4, 5), (4, 7)],
+)
+def test_rejects_rounds_without_final_decoding(
+    pcm: NDArray[np.int32], code_params: dict[str, int], repetitions: int, rounds: int
+) -> None:
+    """Test that the simulator rejects window sizes and round counts for which the last round is not decoded."""
+    with pytest.raises(ValueError, match="repetitions"):
+        _qss_simulator(pcm, code_params, repetitions=repetitions, rounds=rounds)
+
+
+@pytest.mark.parametrize(("repetitions", "rounds"), [(2, 2), (2, 5), (4, 4), (4, 6), (4, 10)])
+def test_last_round_is_decoded(
+    pcm: NDArray[np.int32],
+    code_params: dict[str, int],
+    repetitions: int,
+    rounds: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that the simulator decodes the last, perfect round exactly once, in its last decoding run."""
+    simulator = _qss_simulator(pcm, code_params, repetitions=repetitions, rounds=rounds)
+    calls: list[bool] = []
+    decode = simulator._decode_multiround  # ruff:ignore[private-member-access]
+
+    def record_decoding(
+        syndrome_mat: NDArray[np.int32], analog_syndr_mat: NDArray[np.float64], last_round: bool = False
+    ) -> tuple[Any, NDArray[np.int32], NDArray[np.float64], int]:
+        calls.append(last_round)
+        return decode(syndrome_mat, analog_syndr_mat, last_round=last_round)
+
+    monkeypatch.setattr(simulator, "_decode_multiround", record_decoding)
+    simulator._single_sample()  # ruff:ignore[private-member-access]
+
+    assert calls == [False] * ((rounds - repetitions) // (repetitions // 2)) + [True]
