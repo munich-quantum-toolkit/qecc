@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING, cast
 
 from stim import Circuit, CircuitInstruction
 
-from .circuit_utils import _is_annotation, _tag_kwargs, collect_circuit_layers, get_stim_qubit_values
+from .circuit_utils import (
+    _is_annotation,
+    _tag_kwargs,
+    _target_group_instruction,
+    collect_circuit_layers,
+    get_stim_qubit_values,
+)
 from .definitions import STIM_MEASUREMENTS, STIM_RESETS, STIM_SQGS, STIM_TQGS
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -270,7 +276,7 @@ class CircuitLevelNoiseIdlingSequential(CircuitLevelNoise):
                 continue
             for grp in op.target_groups():
                 layer_circ = Circuit()
-                layer_circ.append(CircuitInstruction(op.name, grp, op.gate_args_copy(), **_tag_kwargs(op)))
+                layer_circ.append(_target_group_instruction(op, grp))
                 layers.append(layer_circ)
 
         if self.resets_alap:

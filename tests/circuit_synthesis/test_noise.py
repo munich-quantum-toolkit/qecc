@@ -315,3 +315,15 @@ def test_noise_models_keep_tags(model: NoiseModel) -> None:
     noisy = model.apply(Circuit("R[init] 0 1\nH[gate] 0\nCX[pair] 0 1\nM[readout] 0 1"))
     tags = {instr.name: instr.tag for instr in noisy if isinstance(instr, CircuitInstruction) and instr.tag}
     assert tags == {"R": "init", "H": "gate", "CX": "pair", "M": "readout"}
+
+
+@pytest.mark.parametrize(
+    ("circ", "product"), [("R 0 1\nMPP Z0\nM 1", "MPP Z0"), ("R 0 1 2\nMPP Z0*Z1\nM 2", "MPP Z0*Z1")]
+)
+def test_sequential_idle_noise_counts_pauli_product_measurements(circ: str, product: str) -> None:
+    """A Pauli product measurement takes a time step, so the other qubits idle during it."""
+    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0.05)
+    lines = str(noise.apply(Circuit(circ))).splitlines()
+    assert product in lines
+    idle_qubit = Circuit(circ).num_qubits - 1
+    assert lines[lines.index(product) + 1] == f"DEPOLARIZE1(0.05) {idle_qubit}"

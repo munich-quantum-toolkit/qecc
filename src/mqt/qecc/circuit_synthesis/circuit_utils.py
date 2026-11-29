@@ -11,7 +11,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from stim import Circuit, CircuitInstruction, CircuitRepeatBlock, GateTarget, target_inv, target_x, target_y, target_z
+from stim import (
+    Circuit,
+    CircuitInstruction,
+    CircuitRepeatBlock,
+    GateTarget,
+    gate_data,
+    target_combiner,
+    target_inv,
+    target_x,
+    target_y,
+    target_z,
+)
 
 from .definitions import STIM_MEASUREMENTS
 
@@ -20,32 +31,50 @@ if TYPE_CHECKING:
 
 
 def get_stim_qubit_values(operation: CircuitInstruction | CircuitRepeatBlock) -> list[int]:
-    """Get the qubit values from a stim operation."""
+    """Get the qubit values from a stim operation.
+
+    The combiners of a Pauli product measurement (``MPP``) refer to no qubit, so they are skipped.
+
+    Raises:
+        ValueError: If a target is neither a qubit nor a combiner, for example a measurement record.
+    """
     if isinstance(operation, CircuitRepeatBlock):
         raise NotImplementedError
 
-    qubits = [target.qubit_value for target in operation.targets_copy()]
+    qubits = [target.qubit_value for target in operation.targets_copy() if not target.is_combiner]
     if any(qubit is None for qubit in qubits):
-        msg = f"The targets of {operation.name} are not all qubits, for example measurement records or Pauli products."
+        msg = f"The targets of {operation.name} are not all qubits, for example measurement records."
         raise ValueError(msg)
     return cast("list[int]", qubits)
 
 
-# Instructions that take no time or that the layering cannot move: coordinate annotations act on qubits only as
-# metadata, and a Pauli product measurement measures a product of qubits, also if it has a single factor.
-_NO_TIME_STEP_INSTRUCTIONS = {"QUBIT_COORDS", "SHIFT_COORDS", "MPP"}
+def _target_group_instruction(operation: CircuitInstruction, group: list[GateTarget]) -> CircuitInstruction:
+    """Return the instruction that applies ``operation`` to one of its target groups.
+
+    The groups of a Pauli product measurement have no combiners, so they are put back between the factors.
+    """
+    targets: list[GateTarget] = list(group)
+    if operation.name == "MPP":
+        targets = [t for i, factor in enumerate(group) for t in ([factor] if i == 0 else [target_combiner(), factor])]
+    return CircuitInstruction(operation.name, targets, operation.gate_args_copy(), **_tag_kwargs(operation))
+
+
+# Annotations that take no time step although their targets look like qubits: coordinates are metadata, and the
+# targets of MPAD are measurement results.
+_ZERO_TIME_INSTRUCTIONS = {"QUBIT_COORDS", "SHIFT_COORDS", "MPAD"}
 
 
 def _is_annotation(operation: CircuitInstruction) -> bool:
-    """Return True if ``operation`` is not a gate on qubits that takes a time step.
+    """Return True if ``operation`` is not an operation on qubits that takes a time step.
 
-    These are instructions with no targets or with a target that is not a qubit, for example ``DETECTOR`` and
-    ``OBSERVABLE_INCLUDE``, as well as ``QUBIT_COORDS``, ``SHIFT_COORDS`` and ``MPP``.
+    These are instructions with no targets or with a target that is neither a qubit nor a combiner, for example
+    ``DETECTOR`` and ``OBSERVABLE_INCLUDE``, as well as ``QUBIT_COORDS``, ``SHIFT_COORDS`` and ``MPAD``.
+    A Pauli product measurement (``MPP``) takes a time step.
     """
-    if operation.name in _NO_TIME_STEP_INSTRUCTIONS:
+    if operation.name in _ZERO_TIME_INSTRUCTIONS:
         return True
     targets = operation.targets_copy()
-    return not targets or any(target.qubit_value is None for target in targets)
+    return not targets or any(target.qubit_value is None and not target.is_combiner for target in targets)
 
 
 def _relabel_target(target: GateTarget, qubit_mapping: dict[int, int] | int) -> GateTarget | int:
@@ -233,11 +262,14 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
         assert isinstance(instr, CircuitInstruction)
         if instr.name == "TICK":
             continue
+        if instr.name == "MPP":
+            msg = "collect_circuit_layers does not support MPP, because it measures a product of qubits."
+            raise ValueError(msg)
         if _is_annotation(instr):
             msg = f"collect_circuit_layers does not support {instr.name}, because it does not act on qubits only."
             raise ValueError(msg)
         for grp in instr.target_groups():
-            circ_copy.append(CircuitInstruction(instr.name, grp, instr.gate_args_copy(), **_tag_kwargs(instr)))
+            circ_copy.append(_target_group_instruction(instr, grp))
             circ_copy.append("TICK", [])
 
     if scheduling_method == "alap":
@@ -271,7 +303,8 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
 
             qubits = get_stim_qubit_values(instr)
 
-            is_measurement = instr.name in STIM_MEASUREMENTS
+            # also pair measurements such as MZZ and heralded noise channels write to the measurement record
+            is_measurement = gate_data(instr.name).produces_measurements
             # Check if any qubit from this instruction is already used in the layer
             if not any(qubit_layer_used[q] for q in qubits) and not (is_measurement and measurement_skipped):
                 assert isinstance(instr, CircuitInstruction)
