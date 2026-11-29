@@ -871,7 +871,15 @@ def test_collect_circuit_layers_keeps_gate_arguments_and_targets() -> None:
 
 
 @pytest.mark.parametrize(
-    "circ", ["R 0\nM 0\nDETECTOR rec[-1]", "MPP Z0*Z1", "MPP Z0", "MPAD 0 1", "REPEAT 2 {\n    H 0\n}"]
+    "circ",
+    [
+        "R 0\nM 0\nDETECTOR rec[-1]",
+        "MPP Z0*Z1",
+        "MPP Z0",
+        "MPAD 0 1",
+        "X 0\nE(1) X0\nELSE_CORRELATED_ERROR(1) X1\nM 0 1",
+        "REPEAT 2 {\n    H 0\n}",
+    ],
 )
 def test_collect_circuit_layers_rejects_instructions_that_cannot_move(circ: str) -> None:
     """Moving an annotation, a Pauli product measurement or a REPEAT block to another layer would change it."""
@@ -930,3 +938,10 @@ def test_scheduling_keeps_measurement_order_across_layers(circ: str, scheduling_
     scheduled = compact_stim_circuit(original, scheduling_method)
     expected = original.compile_sampler(seed=1).sample(1)[0].tolist()
     assert scheduled.compile_sampler(seed=1).sample(1)[0].tolist() == expected
+
+
+@pytest.mark.parametrize("circ", ["SPP X0*X1\nH 2", "SPP_DAG Z0*Y1 X2"])
+def test_collect_circuit_layers_keeps_pauli_product_rotations(circ: str) -> None:
+    """A Pauli product rotation stays one product, not one rotation per factor."""
+    original = stim.Circuit(circ)
+    assert sum(collect_circuit_layers(original), stim.Circuit()).to_tableau() == original.to_tableau()

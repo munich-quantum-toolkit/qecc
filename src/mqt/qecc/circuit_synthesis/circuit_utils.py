@@ -48,13 +48,17 @@ def get_stim_qubit_values(operation: CircuitInstruction | CircuitRepeatBlock) ->
     return cast("list[int]", qubits)
 
 
+# Instructions whose target groups are Pauli products: the factors of one group act together.
+_PAULI_PRODUCT_INSTRUCTIONS = {"MPP", "SPP", "SPP_DAG"}
+
+
 def _target_group_instruction(operation: CircuitInstruction, group: list[GateTarget]) -> CircuitInstruction:
     """Return the instruction that applies ``operation`` to one of its target groups.
 
-    The groups of a Pauli product measurement have no combiners, so they are put back between the factors.
+    The groups of a Pauli product measurement or rotation have no combiners, so they are put back between the factors.
     """
     targets: list[GateTarget] = list(group)
-    if operation.name == "MPP":
+    if operation.name in _PAULI_PRODUCT_INSTRUCTIONS:
         targets = [t for i, factor in enumerate(group) for t in ([factor] if i == 0 else [target_combiner(), factor])]
     return CircuitInstruction(operation.name, targets, operation.gate_args_copy(), **_tag_kwargs(operation))
 
@@ -245,9 +249,9 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
         circ=sum(collect_circuit_layers(circ)). The instructions keep their gate arguments, targets and tags.
 
     Raises:
-        ValueError: If the circuit has a ``REPEAT`` block or an instruction that does not act on qubits only, for
-            example ``DETECTOR``, ``OBSERVABLE_INCLUDE`` or ``MPP``. Moving such an instruction to another layer would
-            change its meaning.
+        ValueError: If the circuit has a ``REPEAT`` block, an ``ELSE_CORRELATED_ERROR``, or an instruction that does not
+            act on qubits only, for example ``DETECTOR``, ``OBSERVABLE_INCLUDE`` or ``MPP``. Moving such an instruction
+            to another layer would change its meaning.
     """
     if scheduling_method not in {"asap", "alap"}:
         msg = "scheduling_method must be 'asap' or 'alap'."
@@ -264,6 +268,12 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
             continue
         if instr.name == "MPP":
             msg = "collect_circuit_layers does not support MPP, because it measures a product of qubits."
+            raise ValueError(msg)
+        if instr.name == "ELSE_CORRELATED_ERROR":
+            # it depends on the instructions before it in its chain, which the layering could move after it
+            msg = (
+                "collect_circuit_layers does not support ELSE_CORRELATED_ERROR, because its chain must keep its order."
+            )
             raise ValueError(msg)
         if _is_annotation(instr):
             msg = f"collect_circuit_layers does not support {instr.name}, because it does not act on qubits only."
