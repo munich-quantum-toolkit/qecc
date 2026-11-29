@@ -296,3 +296,78 @@ def test_stabilizer_error_is_not_logical_without_logicals(
     _fixed_errors(monkeypatch, *((hx[0].copy(), none) if pauli == "X" else (none, hz[0].copy())))
 
     assert sim._single_sample() == (False, False)  # ruff: ignore[private-member-access]
+
+
+def test_two_stage_analog_tg_uses_channel_of_error_type(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two-stage analog Tanner graph decoding uses the X+Y channel for X errors and the Z+Y channel for Z errors.
+
+    The noise is biased towards X errors, so the two channels differ.
+    """
+    monkeypatch.chdir(tmp_path)
+    hx, hz = toric_code_checks
+    n = hx.shape[1]
+    sim = SingleShotSimulator(
+        codename="toric3",
+        per=0.05,
+        ser=0.05,
+        single_stage=False,
+        seed=1,
+        bias=np.array([10.0, 1.0, 1.0]),
+        x_meta=False,
+        z_meta=False,
+        sus_th_depth=1,
+        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        code_params={"n": n, "k": 2},
+        hx=hx,
+        hz=hz,
+        mx=None,
+        mz=None,
+        lx=None,
+        lz=None,
+        analog_tg=True,
+    )
+    x_channel = sim.x_bit_err_channel + sim.y_bit_err_channel
+    z_channel = sim.z_bit_err_channel + sim.y_bit_err_channel
+    assert not np.allclose(x_channel, z_channel)
+
+    # All checks are satisfied, in the {-1, +1} notation of the analog syndrome.
+    sim._two_stage_decoding(  # ruff:ignore[private-member-access]
+        x_syndrome_w_err=np.ones(hz.shape[0]), z_syndrome_w_err=np.ones(hx.shape[0])
+    )
+
+    assert sim.x_abpd is not None
+    assert sim.z_abpd is not None
+    assert np.allclose(np.asarray(sim.x_abpd.channel_probs)[:n], x_channel)
+    assert np.allclose(np.asarray(sim.z_abpd.channel_probs)[:n], z_channel)
+
+
+def test_analog_info_is_rejected(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The simulator rejects analog_info, because MQT QECC has no soft-information decoder for it."""
+    monkeypatch.chdir(tmp_path)
+    hx, hz = toric_code_checks
+    with pytest.raises(NotImplementedError, match="analog_tg=True"):
+        SingleShotSimulator(
+            codename="toric3",
+            per=0.05,
+            ser=0.05,
+            single_stage=True,
+            seed=1,
+            bias=np.array([1.0, 1.0, 1.0]),
+            x_meta=False,
+            z_meta=False,
+            sus_th_depth=1,
+            bp_params=BpParams(osd_order=0, osd_method="osd0"),
+            code_params={"n": hx.shape[1], "k": 2},
+            hx=hx,
+            hz=hz,
+            mx=None,
+            mz=None,
+            lx=None,
+            lz=None,
+            analog_info=True,
+        )
+    assert not any(tmp_path.iterdir())
