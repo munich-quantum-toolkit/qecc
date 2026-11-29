@@ -158,13 +158,21 @@ measurements.
 To start `n` simulations for a distance `d` triangular color code assuming a
 bit-flip error rate of `p`, the following Python script can be used.
 
-```{code-cell} ipython33
+```{code-cell} ipython3
 from mqt.qecc.cc_decoder import decoder
 
 d = 7  # distance of the triangular code to simulate
 p = 0.01  # (bit-flip) error rate
 n = 1000  # number of simulations to run
 decoder.run("hexagon", distance=d, error_rate=p, nr_sims=n)
+```
+
+```{code-cell} ipython3
+:tags: [remove-cell]
+# The docs build runs in the docs directory. Remove the results of the example above, so that they do not stay there.
+import shutil
+
+shutil.rmtree("results_maxsat", ignore_errors=True)
 ```
 
 Alternatively, the numerical simulation methods are available from the command
