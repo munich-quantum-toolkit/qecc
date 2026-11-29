@@ -870,7 +870,7 @@ def test_collect_circuit_layers_keeps_gate_arguments_and_targets() -> None:
     assert sum(layers, stim.Circuit()) == circ
 
 
-@pytest.mark.parametrize("circ", ["R 0\nM 0\nDETECTOR rec[-1]", "MPP Z0*Z1", "REPEAT 2 {\n    H 0\n}"])
+@pytest.mark.parametrize("circ", ["R 0\nM 0\nDETECTOR rec[-1]", "MPP Z0*Z1", "MPP Z0", "REPEAT 2 {\n    H 0\n}"])
 def test_collect_circuit_layers_rejects_instructions_that_cannot_move(circ: str) -> None:
     """Moving an annotation, a Pauli product measurement or a REPEAT block to another layer would change it."""
     with pytest.raises(ValueError, match="does not support"):
@@ -910,3 +910,15 @@ def test_weight_11_and_12_stabilizers_raise_for_unsupported_t(w: int) -> None:
     mt = _make_measurement_test(w, list(range(w)))
     with pytest.raises(NotImplementedError, match=f"w={w} and t=4"):
         measure_flagged(mt.qc, mt.stab, mt.ancilla, mt.measurement_bit, t=4)
+
+
+@pytest.mark.parametrize(
+    ("circ", "scheduling_method"),
+    [("X 0\nM 0\nM 1", "asap"), ("X 0\nM 0 1\nH 1", "alap"), ("X 0\nM 0\nH 1\nM 1", "asap")],
+)
+def test_scheduling_keeps_measurement_order_across_layers(circ: str, scheduling_method: str) -> None:
+    """No measurement moves ahead of an earlier measurement, also when they end up in different layers."""
+    original = stim.Circuit(circ)
+    scheduled = compact_stim_circuit(original, scheduling_method)
+    expected = original.compile_sampler(seed=1).sample(1)[0].tolist()
+    assert scheduled.compile_sampler(seed=1).sample(1)[0].tolist() == expected

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import pytest
+import stim
 from stim import Circuit, CircuitInstruction
 
 from mqt.qecc.circuit_synthesis.noise import (
@@ -288,3 +289,29 @@ def test_parallel_idle_noise_rejects_annotations() -> None:
     noise = CircuitLevelNoiseIdlingParallel(p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05)
     with pytest.raises(ValueError, match="does not support DETECTOR"):
         noise.apply(Circuit("R 0\nM 0\nDETECTOR rec[-1]"))
+
+
+def test_sequential_idle_noise_ignores_coordinate_annotations() -> None:
+    """QUBIT_COORDS is metadata, so it is no time step and adds no idle noise."""
+    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0.05)
+    with_coords = noise.apply(Circuit("R 0 1\nQUBIT_COORDS(2, 3) 0\nM 1"))
+    without_coords = noise.apply(Circuit("R 0 1\nM 1"))
+    assert Circuit("\n".join(line for line in str(with_coords).splitlines() if "QUBIT_COORDS" not in line)) == (
+        without_coords
+    )
+
+
+@pytest.mark.skipif(not hasattr(stim.CircuitInstruction, "tag"), reason="Stim supports tags from version 1.15.")
+@pytest.mark.parametrize(
+    "model",
+    [
+        CircuitLevelNoise(p_tqg=0, p_sqg=0, p_meas=0, p_init=0),
+        CircuitLevelNoiseIdlingParallel(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0),
+        CircuitLevelNoiseIdlingSequential(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0),
+    ],
+)
+def test_noise_models_keep_tags(model: NoiseModel) -> None:
+    """Gates, resets and measurements keep their tags."""
+    noisy = model.apply(Circuit("R[init] 0 1\nH[gate] 0\nCX[pair] 0 1\nM[readout] 0 1"))
+    tags = {instr.name: instr.tag for instr in noisy if isinstance(instr, CircuitInstruction) and instr.tag}
+    assert tags == {"R": "init", "H": "gate", "CX": "pair", "M": "readout"}

@@ -31,11 +31,19 @@ def get_stim_qubit_values(operation: CircuitInstruction | CircuitRepeatBlock) ->
     return cast("list[int]", qubits)
 
 
-def _is_annotation(operation: CircuitInstruction) -> bool:
-    """Return True if ``operation`` has no targets or a target that is not a qubit.
+# Instructions that take no time or that the layering cannot move: coordinate annotations act on qubits only as
+# metadata, and a Pauli product measurement measures a product of qubits, also if it has a single factor.
+_NO_TIME_STEP_INSTRUCTIONS = {"QUBIT_COORDS", "SHIFT_COORDS", "MPP"}
 
-    Examples are ``DETECTOR``, ``OBSERVABLE_INCLUDE``, ``SHIFT_COORDS`` and ``MPP``.
+
+def _is_annotation(operation: CircuitInstruction) -> bool:
+    """Return True if ``operation`` is not a gate on qubits that takes a time step.
+
+    These are instructions with no targets or with a target that is not a qubit, for example ``DETECTOR`` and
+    ``OBSERVABLE_INCLUDE``, as well as ``QUBIT_COORDS``, ``SHIFT_COORDS`` and ``MPP``.
     """
+    if operation.name in _NO_TIME_STEP_INSTRUCTIONS:
+        return True
     targets = operation.targets_copy()
     return not targets or any(target.qubit_value is None for target in targets)
 
@@ -244,6 +252,9 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
         # A list, because a circuit merges consecutive instructions with the same name, which would fix their order.
         layer: list[CircuitInstruction] = []
         qubit_layer_used = [False] * n_qubits  # Track used qubits in this layer
+        # After a measurement stays out of this layer, no later measurement may enter it. Otherwise the order of the
+        # measurement results would change.
+        measurement_skipped = False
         instr_to_delete = []  # Track instructions to delete after adding them to the layer
         idx = 0
 
@@ -260,11 +271,14 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
 
             qubits = get_stim_qubit_values(instr)
 
+            is_measurement = instr.name in STIM_MEASUREMENTS
             # Check if any qubit from this instruction is already used in the layer
-            if not any(qubit_layer_used[q] for q in qubits):
+            if not any(qubit_layer_used[q] for q in qubits) and not (is_measurement and measurement_skipped):
                 assert isinstance(instr, CircuitInstruction)
                 layer.append(instr)
                 instr_to_delete.append(idx)  # Mark this instruction for removal
+            elif is_measurement:
+                measurement_skipped = True
 
             # Mark the qubits used in this instruction
             for q in qubits:

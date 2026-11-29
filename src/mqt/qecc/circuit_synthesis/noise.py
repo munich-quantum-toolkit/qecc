@@ -118,7 +118,7 @@ class CircuitLevelNoise(NoiseModel):
             if name in STIM_SQGS:
                 assert isinstance(op, CircuitInstruction)
                 for targets in op.target_groups():
-                    noisy_circ.append_operation(name, targets)
+                    noisy_circ.append(CircuitInstruction(name, targets, op.gate_args_copy(), **_tag_kwargs(op)))
                     qubits = [target.qubit_value for target in targets]
                     assert all(qubit is not None for qubit in qubits)
                     self._apply_noise(noisy_circ, "DEPOLARIZE1", cast("list[int]", qubits), self.p_sqg)
@@ -126,7 +126,7 @@ class CircuitLevelNoise(NoiseModel):
             elif name in STIM_RESETS:
                 assert isinstance(op, CircuitInstruction)
                 for targets in op.target_groups():
-                    noisy_circ.append_operation(name, targets)
+                    noisy_circ.append(CircuitInstruction(name, targets, op.gate_args_copy(), **_tag_kwargs(op)))
                     qubits = [target.qubit_value for target in targets]
                     assert all(qubit is not None for qubit in qubits)
                     self._apply_noise(noisy_circ, "DEPOLARIZE1", cast("list[int]", qubits), self.p_init)
@@ -136,7 +136,7 @@ class CircuitLevelNoise(NoiseModel):
                 for targets in (
                     op.target_groups()
                 ):  # errors might propagate so we have to apply noise to every target group individually
-                    noisy_circ.append_operation(name, targets)
+                    noisy_circ.append(CircuitInstruction(name, targets, op.gate_args_copy(), **_tag_kwargs(op)))
                     qubits = [target.qubit_value for target in targets]
                     assert all(qubit is not None for qubit in qubits)
                     self._apply_noise(noisy_circ, "DEPOLARIZE2", cast("list[int]", qubits), self.p_tqg)
@@ -146,9 +146,9 @@ class CircuitLevelNoise(NoiseModel):
                 args = op.gate_args_copy()
                 for targets in op.target_groups():
                     if not any(t in self.ideal_qubits for t in [trgt.qubit_value for trgt in targets]):
-                        noisy_circ.append_operation(name, targets, self.p_meas)
+                        noisy_circ.append(CircuitInstruction(name, targets, [self.p_meas], **_tag_kwargs(op)))
                     else:
-                        noisy_circ.append_operation(name, targets, args)
+                        noisy_circ.append(CircuitInstruction(name, targets, args, **_tag_kwargs(op)))
             else:
                 noisy_circ.append_operation(op)
         return noisy_circ
