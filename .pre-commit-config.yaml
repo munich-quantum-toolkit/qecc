@@ -159,7 +159,7 @@ repos:
 
   ## Check Python types with ty
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v0.0.107
+    rev: v0.0.108
     hooks:
       - id: ty
         args: [--isolated]
