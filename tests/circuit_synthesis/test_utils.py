@@ -23,6 +23,7 @@ from mqt.qecc.circuit_synthesis.circuit_utils import (
     compact_stim_circuit,
     compose_circuits,
     compose_compact_stim_circuits,
+    get_stim_qubit_values,
     measured_qubits,
     num_two_qubit_gates,
     qiskit_to_stim_circuit,
@@ -43,6 +44,8 @@ from mqt.qecc.circuit_synthesis.synthesis_utils import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import numpy.typing as npt
     from qiskit.circuit import AncillaQubit, Clbit, Qubit
 
@@ -839,3 +842,118 @@ def test_two_qubit_gate_depth(circuit_ops, count_swaps, expected_depth):
     result = two_qubit_gate_depth(circ, count_swaps=count_swaps)
 
     assert result == expected_depth
+
+
+def test_plain_measurements_count_as_measured() -> None:
+    """M, MX, MY and MZ measure their qubits like the measure-and-reset instructions."""
+    assert unmeasured_qubits(stim.Circuit("H 0\nCX 0 1\nM 1")) == [0]
+    assert measured_qubits(stim.Circuit("M 0\nMX 1\nMY 2\nMZ 3")) == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("function", [measured_qubits, unmeasured_qubits])
+def test_pauli_product_measurements_are_rejected(function: Callable[[stim.Circuit], list[int]]) -> None:
+    """MPP measures a product of qubits, so it has no measured qubit."""
+    with pytest.raises(ValueError, match="MPP"):
+        function(stim.Circuit("MPP Z0*Z1"))
+
+
+def test_alap_scheduling_keeps_measurement_order() -> None:
+    """ALAP scheduling keeps the order of the measurement results."""
+    circ = stim.Circuit("X 0\nM 0 1")
+    for scheduled in (compact_stim_circuit(circ, "alap"), compose_compact_stim_circuits([circ], align="end")):
+        assert scheduled.compile_sampler().sample(1)[0].tolist() == [True, False]
+
+
+def test_collect_circuit_layers_keeps_gate_arguments_and_targets() -> None:
+    """Noise channels, measurement flip probabilities and inverted targets survive the layering."""
+    circ = stim.Circuit("X_ERROR(0.1) 0\nM(0.2) !1\nCX 0 1")
+    layers = collect_circuit_layers(circ)
+    assert sum(layers, stim.Circuit()) == circ
+
+
+@pytest.mark.parametrize(
+    "circ",
+    [
+        "R 0\nM 0\nDETECTOR rec[-1]",
+        "MPP Z0*Z1",
+        "MPP Z0",
+        "MPAD 0 1",
+        "X 0\nE(1) X0\nELSE_CORRELATED_ERROR(1) X1\nM 0 1",
+        "REPEAT 2 {\n    H 0\n}",
+    ],
+)
+def test_collect_circuit_layers_rejects_instructions_that_cannot_move(circ: str) -> None:
+    """Moving an annotation, a Pauli product measurement or a REPEAT block to another layer would change it."""
+    with pytest.raises(ValueError, match="does not support"):
+        collect_circuit_layers(stim.Circuit(circ))
+
+
+def test_qiskit_to_stim_circuit_keeps_idle_qubits() -> None:
+    """The stim circuit spans all qubits of the Qiskit circuit, also the ones that no gate touches."""
+    qc = QuantumCircuit(4)
+    qc.h(0)
+    qc.cx(0, 1)
+    assert qiskit_to_stim_circuit(qc).num_qubits == 4
+
+
+def test_qiskit_to_stim_circuit_measurement_resets() -> None:
+    """A Qiskit measurement becomes MR, so a second measurement of the same qubit gives 0."""
+    qc = QuantumCircuit(1, 2)
+    qc.x(0)
+    qc.measure(0, 0)
+    qc.measure(0, 1)
+    assert qiskit_to_stim_circuit(qc).compile_sampler().sample(1)[0].tolist() == [True, False]
+
+
+@pytest.mark.parametrize("t", [1, 2, 3])
+def test_weight_3_stabilizers_need_no_flag(t: int) -> None:
+    """A weight-3 stabilizer is measured without flags for every t."""
+    flagged = _make_measurement_test(3, [0, 1, 2])
+    measure_flagged(flagged.qc, flagged.stab, flagged.ancilla, flagged.measurement_bit, t)
+    unflagged = _make_measurement_test(3, [0, 1, 2])
+    measure_stab_unflagged(unflagged.qc, unflagged.stab, unflagged.ancilla, unflagged.measurement_bit)
+    assert flagged.qc == unflagged.qc
+
+
+@pytest.mark.parametrize("w", [11, 12])
+def test_weight_11_and_12_stabilizers_raise_for_unsupported_t(w: int) -> None:
+    """For t >= 4, the measurement of a weight-11 or weight-12 stabilizer is not implemented."""
+    mt = _make_measurement_test(w, list(range(w)))
+    with pytest.raises(NotImplementedError, match=f"w={w} and t=4"):
+        measure_flagged(mt.qc, mt.stab, mt.ancilla, mt.measurement_bit, t=4)
+
+
+@pytest.mark.parametrize(
+    ("circ", "scheduling_method"),
+    [
+        ("X 0\nM 0\nM 1", "asap"),
+        ("X 0\nM 0 1\nH 1", "alap"),
+        ("X 0\nM 0\nH 1\nM 1", "asap"),
+        ("X 0\nM 0\nMZZ 1 2", "asap"),
+        ("X 1\nMZZ 0 1\nM 2", "asap"),
+    ],
+)
+def test_scheduling_keeps_measurement_order_across_layers(circ: str, scheduling_method: str) -> None:
+    """No measurement moves ahead of an earlier measurement, also when they end up in different layers."""
+    original = stim.Circuit(circ)
+    scheduled = compact_stim_circuit(original, scheduling_method)
+    expected = original.compile_sampler(seed=1).sample(1)[0].tolist()
+    assert scheduled.compile_sampler(seed=1).sample(1)[0].tolist() == expected
+
+
+@pytest.mark.parametrize("circ", ["SPP X0*X1\nH 2", "SPP_DAG Z0*Y1 X2"])
+def test_collect_circuit_layers_keeps_pauli_product_rotations(circ: str) -> None:
+    """A Pauli product rotation stays one product, not one rotation per factor."""
+    original = stim.Circuit(circ)
+    assert sum(collect_circuit_layers(original), stim.Circuit()).to_tableau() == original.to_tableau()
+
+
+def test_get_stim_qubit_values_skips_combiners() -> None:
+    """The qubit values of a Pauli product measurement are its qubits, without the combiners."""
+    assert get_stim_qubit_values(stim.Circuit("MPP X0*Z2")[0]) == [0, 2]
+
+
+def test_get_stim_qubit_values_rejects_measurement_records() -> None:
+    """A measurement record is no qubit, so it has no qubit value."""
+    with pytest.raises(ValueError, match="not all qubits"):
+        get_stim_qubit_values(stim.Circuit("M 0\nCX rec[-1] 1")[1])

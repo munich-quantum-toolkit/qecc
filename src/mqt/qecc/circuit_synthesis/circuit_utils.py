@@ -11,7 +11,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from stim import Circuit, CircuitInstruction, CircuitRepeatBlock, GateTarget, target_inv, target_x, target_y, target_z
+from stim import (
+    Circuit,
+    CircuitInstruction,
+    CircuitRepeatBlock,
+    GateTarget,
+    gate_data,
+    target_combiner,
+    target_inv,
+    target_x,
+    target_y,
+    target_z,
+)
 
 from .definitions import STIM_MEASUREMENTS
 
@@ -20,13 +31,54 @@ if TYPE_CHECKING:
 
 
 def get_stim_qubit_values(operation: CircuitInstruction | CircuitRepeatBlock) -> list[int]:
-    """Get the qubit values from a stim operation."""
+    """Get the qubit values from a stim operation.
+
+    The combiners of a Pauli product measurement (``MPP``) refer to no qubit, so they are skipped.
+
+    Raises:
+        ValueError: If a target is neither a qubit nor a combiner, for example a measurement record.
+    """
     if isinstance(operation, CircuitRepeatBlock):
         raise NotImplementedError
 
-    qubits = [target.qubit_value for target in operation.targets_copy()]
-    assert all(qubit is not None for qubit in qubits)
+    qubits = [target.qubit_value for target in operation.targets_copy() if not target.is_combiner]
+    if any(qubit is None for qubit in qubits):
+        msg = f"The targets of {operation.name} are not all qubits, for example measurement records."
+        raise ValueError(msg)
     return cast("list[int]", qubits)
+
+
+# Instructions whose target groups are Pauli products: the factors of one group act together.
+_PAULI_PRODUCT_INSTRUCTIONS = {"MPP", "SPP", "SPP_DAG"}
+
+
+def _target_group_instruction(operation: CircuitInstruction, group: list[GateTarget]) -> CircuitInstruction:
+    """Return the instruction that applies ``operation`` to one of its target groups.
+
+    The groups of a Pauli product measurement or rotation have no combiners, so they are put back between the factors.
+    """
+    targets: list[GateTarget] = list(group)
+    if operation.name in _PAULI_PRODUCT_INSTRUCTIONS:
+        targets = [t for i, factor in enumerate(group) for t in ([factor] if i == 0 else [target_combiner(), factor])]
+    return CircuitInstruction(operation.name, targets, operation.gate_args_copy(), **_tag_kwargs(operation))
+
+
+# Annotations that take no time step although their targets look like qubits: coordinates are metadata, and the
+# targets of MPAD are measurement results.
+_ZERO_TIME_INSTRUCTIONS = {"QUBIT_COORDS", "SHIFT_COORDS", "MPAD"}
+
+
+def _is_annotation(operation: CircuitInstruction) -> bool:
+    """Return True if ``operation`` is not an operation on qubits that takes a time step.
+
+    These are instructions with no targets or with a target that is neither a qubit nor a combiner, for example
+    ``DETECTOR`` and ``OBSERVABLE_INCLUDE``, as well as ``QUBIT_COORDS``, ``SHIFT_COORDS`` and ``MPAD``.
+    A Pauli product measurement (``MPP``) takes a time step.
+    """
+    if operation.name in _ZERO_TIME_INSTRUCTIONS:
+        return True
+    targets = operation.targets_copy()
+    return not targets or any(target.qubit_value is None and not target.is_combiner for target in targets)
 
 
 def _relabel_target(target: GateTarget, qubit_mapping: dict[int, int] | int) -> GateTarget | int:
@@ -86,7 +138,23 @@ def relabel_qubits(circ: Circuit, qubit_mapping: dict[int, int] | int) -> Circui
 
 
 def qiskit_to_stim_circuit(qc: QuantumCircuit) -> Circuit:
-    """Convert a Qiskit circuit to a Stim circuit."""
+    """Convert a Qiskit circuit to a Stim circuit.
+
+    A Qiskit ``measure`` becomes a stim ``MR``, which also resets the qubit to |0>. A gate after a measurement
+    therefore acts on |0>, unlike in Qiskit. The verification circuits of MQT QECC use this to reuse ancillas.
+    Stim numbers the measurement results in the order of the measurements. The classical bits of the Qiskit circuit
+    play no role.
+    The output spans all ``qc.num_qubits`` qubits, also if no gate touches the last qubits.
+
+    Args:
+        qc: The Qiskit circuit to convert.
+
+    Returns:
+        The stim circuit.
+
+    Raises:
+        ValueError: If the circuit has an unsupported gate.
+    """
     single_qubit_gate_map = {
         "h": "H",
         "x": "X",
@@ -101,17 +169,20 @@ def qiskit_to_stim_circuit(qc: QuantumCircuit) -> Circuit:
     stim_circuit = Circuit()
     for gate in qc:
         op = gate.operation.name
-        qubit = qc.find_bit(gate.qubits[0])[0]
-        if op in single_qubit_gate_map:
-            stim_circuit.append(single_qubit_gate_map[op], [qubit])
-        elif op == "cx":
-            target = qc.find_bit(gate.qubits[1])[0]
-            stim_circuit.append("CX", [qubit, target])
-        elif op == "barrier":
+        if op == "barrier":
             stim_circuit.append("TICK")  # ty: ignore[invalid-argument-type]
+            continue
+        qubits = [qc.find_bit(q)[0] for q in gate.qubits]
+        if op in single_qubit_gate_map:
+            stim_circuit.append(single_qubit_gate_map[op], qubits)
+        elif op == "cx":
+            stim_circuit.append("CX", qubits)
         else:
             msg = f"Unsupported gate: {op}"
             raise ValueError(msg)
+    if stim_circuit.num_qubits < qc.num_qubits:
+        # A stim circuit is only as wide as its highest qubit index. Keep the qubits that no gate touches.
+        stim_circuit.append("I", [qc.num_qubits - 1])
     return stim_circuit
 
 
@@ -173,7 +244,14 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
         scheduling_method: Either "asap" (as soon as possible) or "alap" (as late as possible).
 
     Returns:
-        list of circuit layers. All instructions in one layer can be executed in parallel. It holds that circ=sum(collect_circuit_layers(circ)).
+        list of circuit layers. All instructions in one layer can be executed in parallel. Up to the order of
+        instructions on different qubits and the removed ``TICK`` instructions, it holds that
+        circ=sum(collect_circuit_layers(circ)). The instructions keep their gate arguments, targets and tags.
+
+    Raises:
+        ValueError: If the circuit has a ``REPEAT`` block, an ``ELSE_CORRELATED_ERROR``, or an instruction that does not
+            act on qubits only, for example ``DETECTOR``, ``OBSERVABLE_INCLUDE`` or ``MPP``. Moving such an instruction
+            to another layer would change its meaning.
     """
     if scheduling_method not in {"asap", "alap"}:
         msg = "scheduling_method must be 'asap' or 'alap'."
@@ -182,11 +260,26 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
     # Copy the circuit and separate all instructions by ticks
     circ_copy = Circuit()
     for instr in circ:
+        if instr.name == "REPEAT":
+            msg = "collect_circuit_layers does not support REPEAT blocks."
+            raise ValueError(msg)
         assert isinstance(instr, CircuitInstruction)
+        if instr.name == "TICK":
+            continue
+        if instr.name == "MPP":
+            msg = "collect_circuit_layers does not support MPP, because it measures a product of qubits."
+            raise ValueError(msg)
+        if instr.name == "ELSE_CORRELATED_ERROR":
+            # it depends on the instructions before it in its chain, which the layering could move after it
+            msg = (
+                "collect_circuit_layers does not support ELSE_CORRELATED_ERROR, because its chain must keep its order."
+            )
+            raise ValueError(msg)
+        if _is_annotation(instr):
+            msg = f"collect_circuit_layers does not support {instr.name}, because it does not act on qubits only."
+            raise ValueError(msg)
         for grp in instr.target_groups():
-            qubits = [q.qubit_value for q in grp]
-            assert all(qubit is not None for qubit in qubits)
-            circ_copy.append(instr.name, cast("list[int]", qubits))
+            circ_copy.append(_target_group_instruction(instr, grp))
             circ_copy.append("TICK", [])
 
     if scheduling_method == "alap":
@@ -195,11 +288,15 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
     # Now work with the copied circuit
     circ = circ_copy
     n_qubits = circ.num_qubits
-    layers = []
+    layers: list[list[CircuitInstruction]] = []
 
     while len(circ) > 0:
-        layer = Circuit()
+        # A list, because a circuit merges consecutive instructions with the same name, which would fix their order.
+        layer: list[CircuitInstruction] = []
         qubit_layer_used = [False] * n_qubits  # Track used qubits in this layer
+        # After a measurement stays out of this layer, no later measurement may enter it. Otherwise the order of the
+        # measurement results would change.
+        measurement_skipped = False
         instr_to_delete = []  # Track instructions to delete after adding them to the layer
         idx = 0
 
@@ -216,10 +313,15 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
 
             qubits = get_stim_qubit_values(instr)
 
+            # also pair measurements such as MZZ and heralded noise channels write to the measurement record
+            is_measurement = gate_data(instr.name).produces_measurements
             # Check if any qubit from this instruction is already used in the layer
-            if not any(qubit_layer_used[q] for q in qubits):
-                layer.append(instr.name, qubits)
+            if not any(qubit_layer_used[q] for q in qubits) and not (is_measurement and measurement_skipped):
+                assert isinstance(instr, CircuitInstruction)
+                layer.append(instr)
                 instr_to_delete.append(idx)  # Mark this instruction for removal
+            elif is_measurement:
+                measurement_skipped = True
 
             # Mark the qubits used in this instruction
             for q in qubits:
@@ -235,9 +337,19 @@ def collect_circuit_layers(circ: Circuit, scheduling_method: str = "asap") -> li
             circ.pop(gate_idx - n_deleted)
 
     if scheduling_method == "alap":
-        layers.reverse()  # Reverse the layers back for ALAP scheduling
+        # Reverse the layers back for ALAP scheduling. Also restore the order inside each layer, which sets the
+        # order of the measurement results.
+        layers = [layer[::-1] for layer in reversed(layers)]
 
-    return layers
+    return [_circuit_from_instructions(layer) for layer in layers]
+
+
+def _circuit_from_instructions(instructions: list[CircuitInstruction]) -> Circuit:
+    """Return a circuit with the given instructions in the given order."""
+    circ = Circuit()
+    for instr in instructions:
+        circ.append(instr)
+    return circ
 
 
 def depth(circ: Circuit) -> int:
@@ -304,8 +416,20 @@ def two_qubit_gate_depth(circ: Circuit, *, count_swaps: bool = False) -> int:
     return depth(circ)
 
 
+def _check_no_mpp(circ: Circuit) -> None:
+    """Raise a ValueError if ``circ`` has a Pauli product measurement."""
+    if any(instr.name == "MPP" for instr in circ):
+        msg = "Pauli product measurements (MPP) are not supported."
+        raise ValueError(msg)
+
+
 def unmeasured_qubits(circ: Circuit) -> list[int]:
-    """Return a list of qubits that are not measured in circ."""
+    """Return a list of qubits that are not measured in circ.
+
+    Raises:
+        ValueError: If the circuit has a Pauli product measurement (``MPP``).
+    """
+    _check_no_mpp(circ)
     measured_qubits: set[int] = set()
 
     for instr in circ:
@@ -320,7 +444,11 @@ def measured_qubits(circ: Circuit) -> list[int]:
     """Return a list of qubits that are measured in circ.
 
     The qubits are in the ordered according to when they are measured.
+
+    Raises:
+        ValueError: If the circuit has a Pauli product measurement (``MPP``).
     """
+    _check_no_mpp(circ)
     measured_qubits: list[int] = []
 
     for instr in circ:
