@@ -9,12 +9,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-from unittest import mock
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 
+from mqt.qecc.analog_information_decoding.simulators import analog_tannergraph_decoding
 from mqt.qecc.analog_information_decoding.simulators.analog_tannergraph_decoding import (
     AnalogTannergraphDecoder,
     AtdSimulator,
@@ -23,8 +25,6 @@ from mqt.qecc.analog_information_decoding.utils import simulation_utils
 from mqt.qecc.analog_information_decoding.utils.data_utils import BpParams
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from numpy.typing import NDArray
 
 
@@ -173,18 +173,104 @@ def test_single_sample(atd_simulator_ser: AtdSimulator) -> None:
 
 
 def test_safe_results(atd_simulator_ser: AtdSimulator) -> None:
-    """Test result saving."""
-    with mock.patch("json.dump", return_value=True):
-        res = atd_simulator_ser.save_results(1, 1, 1)
-    assert res is not None
+    """The simulator writes its results, with the error bias as a list, to the output file."""
+    res = atd_simulator_ser.save_results(1, 1, 1)
     assert res["code_K"] == 3
     assert res["code_N"] == 7
+    assert atd_simulator_ser.outfile is not None
+    data = json.loads(Path(atd_simulator_ser.outfile).read_text(encoding="utf-8"))
+    assert data["nr_runs"] == 1
+    assert data["bias"] == [1.0, 1.0, 1.0]
 
 
 def test_run(atd_simulator_ser: AtdSimulator) -> None:
     """Test run method."""
-    with mock.patch("json.dump", return_value=True):
-        res = atd_simulator_ser.run(1)
-    assert res is not None
+    res = atd_simulator_ser.run(1)
     assert res["code_K"] == 3
     assert res["code_N"] == 7
+    assert atd_simulator_ser.outfile is not None
+    assert json.loads(Path(atd_simulator_ser.outfile).read_text(encoding="utf-8"))["nr_runs"] == 1
+
+
+def _atd_simulator(
+    pcm: NDArray[np.int32],
+    code_params: dict[str, int],
+    seed: int = 666,
+    sigma: float | None = 0.3,
+    **kwargs: Any,
+) -> AtdSimulator:
+    return AtdSimulator(
+        hx=pcm,
+        hz=pcm,
+        lx=np.array([1, 1, 1, 1, 1, 1, 1]),
+        lz=np.array([1, 1, 1, 1, 1, 1, 1]),
+        codename="test",
+        data_err_rate=0.1,
+        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        code_params=code_params,
+        seed=seed,
+        sigma=sigma,
+        **kwargs,
+    )
+
+
+def test_default_output_path_writes_no_file(
+    pcm: NDArray[np.int32], code_params: dict[str, int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without an output path, the simulator returns its results and writes no file."""
+    monkeypatch.chdir(tmp_path)
+    res = _atd_simulator(pcm, code_params).run(2)
+    assert res["nr_runs"] == 2
+    assert not any(tmp_path.iterdir())
+
+
+def test_noiseless_syndrome(pcm: NDArray[np.int32], code_params: dict[str, int]) -> None:
+    """A syndrome error rate of zero gives a noiseless syndrome."""
+    sim = _atd_simulator(pcm, code_params, sigma=None, syndr_err_rate=0.0)
+    assert sim.x_sigma == pytest.approx(0.0)
+    assert sim.z_sigma == pytest.approx(0.0)
+    assert sim.x_decoder.sigma == pytest.approx(0.0)
+    sim.single_sample()
+
+
+def test_decoder_accepts_zero_sigma(atd: AnalogTannergraphDecoder, error_channel: NDArray[np.float64]) -> None:
+    """Sigma zero means a noiseless syndrome, not a missing value."""
+    decoder = AnalogTannergraphDecoder(pcm=atd.H, bp_params=atd.bp_params, error_channel=error_channel, sigma=0.0)
+    assert decoder.sigma == pytest.approx(0.0)
+
+
+def test_rejects_unknown_decoding_method(pcm: NDArray[np.int32], code_params: dict[str, int]) -> None:
+    """Only analog Tanner graph decoding is implemented."""
+    with pytest.raises(ValueError, match="decoding_method"):
+        _atd_simulator(pcm, code_params, decoding_method="bposd")
+
+
+def test_rejects_code_without_logical_qubits(pcm: NDArray[np.int32]) -> None:
+    """The word error rate divides by the number of logical qubits, so k=0 is rejected."""
+    with pytest.raises(ValueError, match="must be positive"):
+        _atd_simulator(pcm, {"n": 7, "k": 0})
+
+
+def test_same_seed_gives_same_results(pcm: NDArray[np.int32], code_params: dict[str, int]) -> None:
+    """Two simulators with the same seed give the same results."""
+    first = _atd_simulator(pcm, code_params, seed=3)
+    second = _atd_simulator(pcm, code_params, seed=3)
+    first_samples = [first.single_sample() for _ in range(20)]
+    assert first_samples == [second.single_sample() for _ in range(20)]
+    assert first.x_bp_iterations == second.x_bp_iterations
+    assert first.rng.random() == second.rng.random()
+
+
+def test_save_interval_one_checks_convergence(
+    pcm: NDArray[np.int32], code_params: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With save_interval=1, the simulator saves and checks convergence after every sample."""
+    checks: list[int] = []
+
+    def not_converged(_x: int, _z: int, runs: int, *_args: object) -> bool:
+        checks.append(runs)
+        return False
+
+    monkeypatch.setattr(analog_tannergraph_decoding, "is_converged", not_converged)
+    _atd_simulator(pcm, code_params, save_interval=1).run(3)
+    assert checks == [1, 2, 3]
