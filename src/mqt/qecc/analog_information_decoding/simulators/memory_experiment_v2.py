@@ -133,6 +133,10 @@ def decode_multiround(
 
         decoder = get_updated_decoder(decoding_method, decoder, new_channel, h3d)
 
+    elif decoding_method == "bposd":
+        # A decoding of a last round changes the channel of the shared BP+OSD decoder, so restore it.
+        decoder.update_channel_probs(channel_probs)
+
     decoded = decoder.decode(diff_syndrome.flatten("F"))
 
     if decoding_method == "bposd":
