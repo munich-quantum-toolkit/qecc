@@ -39,7 +39,7 @@ repos:
 
   ## Check for security issues in GitHub Actions workflows
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.0
     hooks:
       - id: zizmor
         priority: 0
@@ -159,7 +159,7 @@ repos:
 
   ## Check Python types with ty
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v0.0.107
+    rev: v0.0.108
     hooks:
       - id: ty
         args: [--isolated]
