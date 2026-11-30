@@ -49,6 +49,15 @@ class SynthesisEncoding(ABC):
 
     gate_set: dict[str, type[SymbolicGateOperation]]
 
+    @property
+    def monotone(self) -> bool:
+        """Whether a solution at a bound implies a solution at every larger bound.
+
+        For a monotone encoding, an UNSAT bound proves that all smaller bounds are UNSAT, too.
+        An encoding that fills every slot with a gate is not monotone in general.
+        """
+        return False
+
     @abstractmethod
     def encode(
         self,
@@ -200,6 +209,14 @@ class CliffordDepthEncoding(SynthesisEncoding):
         self._bound = 0
         self._k = 0
         self._vars: CliffordDepthVars | None = None
+
+    @property
+    def monotone(self) -> bool:
+        """Whether a solution at a bound implies a solution at every larger bound.
+
+        With identity gates, the solver can append an idle layer to any solution.
+        """
+        return "ID" in self.gate_set
 
     def encode(
         self,
@@ -366,6 +383,14 @@ class CSSDepthEncoding(SynthesisEncoding):
         self._is_x_type = True
         self._cx_vars: list[list[z3.BoolRef]] = []
         self._id_vars: list[list[z3.BoolRef]] = []
+
+    @property
+    def monotone(self) -> bool:
+        """Whether a solution at a bound implies a solution at every larger bound.
+
+        The CSS depth encoding always allows identity gates, so the solver can append an idle layer to any solution.
+        """
+        return True
 
     def _apply_symmetry_breaking(self, solver: z3.Solver) -> None:
         add_css_depth_symmetry_breaking(solver, self._n, self._bound, self._cx_vars, self._id_vars)

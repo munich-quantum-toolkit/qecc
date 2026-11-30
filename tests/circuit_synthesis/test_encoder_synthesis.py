@@ -215,6 +215,17 @@ def test_css_encoding_dependent_checks(use_cnots_if_css: bool) -> None:
     assert encoder.get_code().is_equivalent(code)
 
 
+def test_css_encoding_zero_check() -> None:
+    """Check that a zero row in front of the check matrices does not remove the other checks from the encoder."""
+    steane = CSSCode.from_code_name("steane")
+    zero = np.zeros((1, steane.n), dtype=np.int8)
+    code = CSSCode(np.vstack((zero, steane.Hx)), np.vstack((zero, steane.Hz)), distance=3)
+    encoder = synthesize_encoding_circuit(code)
+
+    assert encoder.num_inputs() == code.k
+    assert encoder.get_code().equal_stabilizer_group(code)
+
+
 @pytest.mark.parametrize("synthesize", [gate_optimal_encoding_circuit, depth_optimal_encoding_circuit])
 def test_optimal_css_encoding_dependent_checks(synthesize: Callable[..., CNOTCircuit | None]) -> None:
     """Check that the exact CSS encoders give a circuit for the code when the checks are dependent."""

@@ -111,6 +111,15 @@ def test_heuristic_overcomplete_stabilizers() -> None:
     assert eq_span(np.vstack((code.Hz, code.Lz)), sp_circ.z_checks)
 
 
+def test_heuristic_prep_zero_check(steane_code: CSSCode) -> None:
+    """Check that a zero row in front of the check matrices does not remove the other checks from the circuit."""
+    zero = np.zeros((1, steane_code.n), dtype=np.int8)
+    code = CSSCode(np.vstack((zero, steane_code.Hx)), np.vstack((zero, steane_code.Hz)), distance=3)
+    sp_circ = heuristic_prep_circuit(code)
+    assert eq_span(code.Hx, sp_circ.x_checks)
+    assert eq_span(np.vstack((code.Hz, code.Lz)), sp_circ.z_checks)
+
+
 @pytest.mark.parametrize(
     "code", ["steane_code", "css_4_2_2_code", "css_6_2_2_code", "tetrahedral_code", "surface_code"]
 )

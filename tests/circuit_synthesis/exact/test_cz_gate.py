@@ -19,6 +19,7 @@ from mqt.qecc.circuit_synthesis.exact.gate_operations import (
     HGate,
     IdentityGate,
     SGate,
+    SymbolicGateOperation,
     get_clifford_cz_gate_set,
     get_standard_clifford_gate_set,
 )
@@ -432,6 +433,22 @@ def test_cz_synthesis_with_symmetry_breaking(
         gate_set=cz_gs,
         use_symmetry_breaking=True,
     )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified
+    assert result.circuit is not None
+    assert verify_stabilizer_state(result.circuit, stabilizers)
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+def test_cz_synthesis_without_cx(
+    bell_state: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau], objective: Objective
+) -> None:
+    """Synthesis with the gate set {H, S, CZ}, which has no CX gate, finds a circuit for the Bell state."""
+    stabilizers, _xl, _zl = bell_state
+    gate_set: dict[str, type[SymbolicGateOperation]] = {"H": HGate, "S": SGate, "CZ": CZGate, "ID": IdentityGate}
+
+    result = synthesize_isometry_exact(stabilizers, TargetKind.STABILIZER_STATE, objective, 0, 5, gate_set=gate_set)
 
     assert result.status == SynthesisStatus.SUCCESS
     assert result.verified

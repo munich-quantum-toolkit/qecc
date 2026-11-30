@@ -640,3 +640,20 @@ def get_standard_css_gate_set() -> dict[str, type[SymbolicGateOperation]]:
         "CX": CNOTGate,
         "ID": IdentityGate,
     }
+
+
+def check_css_gate_set(gate_set: dict[str, type[SymbolicGateOperation]]) -> None:
+    """Check that a gate set for CSS synthesis contains only CNOT and identity gates.
+
+    The CSS encodings build circuits from CNOT and identity gates only.
+
+    Args:
+        gate_set: Gate set to check.
+
+    Raises:
+        ValueError: If the gate set contains a gate other than a CNOT or identity gate.
+    """
+    unsupported = sorted(name for name, gate_cls in gate_set.items() if gate_cls not in {CNOTGate, IdentityGate})
+    if unsupported:
+        msg = f"CSS synthesis supports only CNOT and identity gates, got unsupported gates: {', '.join(unsupported)}"
+        raise ValueError(msg)

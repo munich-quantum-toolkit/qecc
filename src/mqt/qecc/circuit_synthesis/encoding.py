@@ -550,9 +550,9 @@ def _remove_redundant_stabilizers(checks: CheckMatrix) -> CheckMatrix:
     rnk = mod2.rank(checks.matrix)
     if rnk == checks.num_rows():
         return checks
-    independent_checks = np.array([checks.matrix[0]])
-    prev_rnk = 1
-    for row in checks.matrix[1:]:
+    independent_checks = np.zeros((0, checks.num_qubits()), dtype=checks.matrix.dtype)
+    prev_rnk = 0
+    for row in checks.matrix:
         stacked = np.vstack((independent_checks, row))
         new_rnk = mod2.rank(stacked)
         if new_rnk > prev_rnk:

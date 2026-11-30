@@ -182,8 +182,8 @@ result.circuit.draw("mpl")
 ## Gate Sets
 
 The synthesis engine supports several Clifford gate sets for non-CSS targets.
-CSS synthesis always uses CNOT-only circuits and ignores the `gate_set`
-parameter.
+CSS synthesis always uses CNOT-only circuits. For a CSS target, the `gate_set`
+may contain only CNOT and identity gates, and other gates raise a `ValueError`.
 
 | Factory function                   | Gates                                  | Notes                                |
 | ---------------------------------- | -------------------------------------- | ------------------------------------ |
@@ -223,9 +223,18 @@ The stabilizer generators or checks of the target may be linearly dependent.
 Before the search, MQT QECC reduces them to independent generators of the same
 group, with the signs of a `StabilizerTableau` target taken into account. For a
 `CLIFFORD_ISOMETRY` or `CLIFFORD_UNITARY` target, the number of independent
-stabilizer generators must be $n - k$. A `CSS_ISOMETRY` target contains only one
-check type, so its number of independent checks can be smaller. Generators that
-generate $-I$ raise a `ValueError`.
+stabilizer generators must be $n - k$. For a `STABILIZER_STATE` target, it must
+be $n$. A `CSS_ISOMETRY` target contains only one check type, so its number of
+independent checks can be smaller. The generators of a `StabilizerTableau`
+target must commute with each other. Generators that do not meet these
+requirements, or that generate $-I$, raise a `ValueError`.
+
+The `allow_qubit_permutation` argument lets the solver permute the qubits in the
+terminal constraint. By default, Clifford synthesis allows the permutation for
+all target kinds except `CLIFFORD_UNITARY`. A `CLIFFORD_UNITARY` target with
+`allow_qubit_permutation=True` gives a circuit that implements the target only
+up to a permutation of the input qubits. The result does not report this
+permutation.
 
 ## Search Configuration
 
