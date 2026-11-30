@@ -7,8 +7,10 @@
 
 """Tests for utility functions in compilation_utils."""
 
+import numpy as np
 import pytest
 from qiskit import QuantumCircuit
+from qiskit.circuit import Clbit, Qubit
 
 from mqt.qecc.code_switching.compilation_utils import (
     insert_switch_placeholders,
@@ -161,3 +163,28 @@ def test_insert_multiple_placeholders():
     # Verify order: H -> ID -> T -> ID
     op_names = [instr.operation.name for instr in new_qc.data]
     assert op_names == ["h", "id", "t", "id"]
+
+
+def test_insert_placeholders_keeps_global_phase_and_metadata():
+    """Test that the new circuit keeps the global phase and metadata of the original circuit."""
+    qc = QuantumCircuit(1, global_phase=np.pi / 2, metadata={"origin": "test"})
+    qc.h(0)
+    qc.t(0)
+
+    new_qc = insert_switch_placeholders(qc, switch_positions=[(0, 0)])
+
+    assert np.isclose(new_qc.global_phase, np.pi / 2)
+    assert new_qc.metadata == {"origin": "test"}
+
+
+def test_insert_placeholders_supports_bits_without_register():
+    """Test that qubits and classical bits without a register are kept."""
+    qc = QuantumCircuit([Qubit(), Clbit()])
+    qc.h(0)
+    qc.measure(0, 0)
+
+    new_qc = insert_switch_placeholders(qc, switch_positions=[(0, 0)])
+
+    assert new_qc.qubits == qc.qubits
+    assert new_qc.clbits == qc.clbits
+    assert [instr.operation.name for instr in new_qc.data] == ["h", "id", "measure"]

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 from qiskit.qasm2 import loads
 
-from mqt.qecc.circuit_compilation import MinimalCodeSwitchingCompiler, naive_switching
+from mqt.qecc.code_switching import MinimalCodeSwitchingCompiler, naive_switching
 
 if TYPE_CHECKING:
     from qiskit.circuit import QuantumCircuit
@@ -65,7 +65,7 @@ def run_trial(qc: QuantumCircuit, n_qubits: int, depth: int, seed: int, probs_ty
     source_code = {"H", "CX"}
     sink_code = {"T", "CX"}
     builder = MinimalCodeSwitchingCompiler(source_code, sink_code)
-    builder.build_from_qiskit(qc, one_way_gates={"CX"})
+    builder.build_from_qiskit(qc, one_way_gates={"CX": ("SNK", "SRC")})
 
     t0_mincut_solver = time.time()
     switches_mc, _, _, _ = builder.compute_min_cut()

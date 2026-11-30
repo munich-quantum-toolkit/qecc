@@ -173,3 +173,83 @@ def test_code_bias(simple_graph):
     assert num_switches_sink_bias == 1
     assert switch_pos_sink_bias != switch_pos_source_bias
     assert switch_pos_sink_bias == [(1, 0)]
+
+
+@pytest.mark.parametrize("biased_code", ["SRC", "SNK"])
+def test_code_bias_keeps_minimal_switch_count(biased_code):
+    """Test that the code bias does not add switches to a circuit with many biased nodes."""
+    qc = QuantumCircuit(2)
+    qc.t(0)
+    for _ in range(1100):
+        qc.cx(0, 1)
+    qc.t(0)
+
+    compiler = MinimalCodeSwitchingCompiler({"H", "CX"}, {"T", "CX"}, config=CompilerConfig(biased_code=biased_code))
+    compiler.build_from_qiskit(qc, code_bias=True)
+    num_switches, switch_pos, _, _ = compiler.compute_min_cut()
+
+    assert num_switches == 0
+    assert switch_pos == []
+
+
+def test_gate_names_are_case_insensitive():
+    """Test that lowercase gate sets and one-way gate names give the same result as uppercase ones."""
+    qc = QuantumCircuit(2)
+    qc.t(0)
+    qc.h(1)
+    qc.cx(0, 1)
+
+    compiler = MinimalCodeSwitchingCompiler({"h", "cx"}, {"t", "cx"})
+    compiler.build_from_qiskit(qc)
+    num_switches, switch_pos, _, _ = compiler.compute_min_cut()
+    assert num_switches == 1
+    assert switch_pos == [(0, 0)]
+
+    compiler = MinimalCodeSwitchingCompiler({"h", "cx"}, {"t", "cx"})
+    compiler.build_from_qiskit(qc, one_way_gates={"cx": ("SNK", "SRC")})
+    num_switches, _, _, _ = compiler.compute_min_cut()
+    assert num_switches == 0
+
+
+def test_gate_in_neither_gate_set_raises(simple_graph):
+    """Test that a gate that neither code supports raises a ValueError."""
+    qc = QuantumCircuit(1)
+    qc.h(0)
+    qc.x(0)
+
+    with pytest.raises(ValueError, match="'x' is in neither gate set"):
+        simple_graph.build_from_qiskit(qc)
+
+
+def test_identity_and_non_gate_instructions_are_allowed(simple_graph):
+    """Test that identity gates, barriers, resets and measurements do not need to be in a gate set."""
+    qc = QuantumCircuit(1, 1)
+    qc.reset(0)
+    qc.h(0)
+    qc.id(0)
+    qc.barrier()
+    qc.h(0)
+    qc.measure(0, 0)
+
+    simple_graph.build_from_qiskit(qc)
+    num_switches, _, _, _ = simple_graph.compute_min_cut()
+
+    assert num_switches == 0
+
+
+def test_build_from_qiskit_replaces_previous_graph(simple_graph):
+    """Test that a second call to build_from_qiskit discards the graph of the first call."""
+    qc_with_switch = QuantumCircuit(1)
+    qc_with_switch.h(0)
+    qc_with_switch.t(0)
+    simple_graph.build_from_qiskit(qc_with_switch)
+    assert simple_graph.compute_min_cut()[0] == 1
+
+    qc_without_switch = QuantumCircuit(1)
+    qc_without_switch.h(0)
+    qc_without_switch.h(0)
+    simple_graph.build_from_qiskit(qc_without_switch)
+    num_switches, switch_pos, _, _ = simple_graph.compute_min_cut()
+
+    assert num_switches == 0
+    assert switch_pos == []
