@@ -645,7 +645,10 @@ def get_standard_css_gate_set() -> dict[str, type[SymbolicGateOperation]]:
 def check_css_gate_set(gate_set: dict[str, type[SymbolicGateOperation]]) -> None:
     """Check that a gate set for CSS synthesis contains only CNOT and identity gates.
 
-    The CSS encodings build circuits from CNOT and identity gates only.
+    The CSS encodings do not choose their gates from the gate set. They always use a fixed basis:
+    the gate-count encoding puts a CNOT in every slot, and the depth encoding allows a CNOT or an
+    identity gate on each qubit in each layer. The gate set is only checked against this basis, so
+    leaving a gate out of the set does not exclude it from the circuit.
 
     Args:
         gate_set: Gate set to check.

@@ -182,8 +182,10 @@ result.circuit.draw("mpl")
 ## Gate Sets
 
 The synthesis engine supports several Clifford gate sets for non-CSS targets.
-CSS synthesis always uses CNOT-only circuits. For a CSS target, the `gate_set`
-may contain only CNOT and identity gates, and other gates raise a `ValueError`.
+CSS synthesis always uses the fixed basis of CNOT and identity gates. For a CSS
+target, MQT QECC only checks the `gate_set` against this basis: other gates
+raise a `ValueError`, and leaving a gate out of the set does not exclude it from
+the circuit.
 
 | Factory function                   | Gates                                  | Notes                                |
 | ---------------------------------- | -------------------------------------- | ------------------------------------ |

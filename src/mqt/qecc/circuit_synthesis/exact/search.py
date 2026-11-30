@@ -93,8 +93,10 @@ def synthesize_isometry_exact(
             ``CLIFFORD_UNITARY`` target with ``True``, the circuit implements the target only up to a
             permutation of the input qubits, and the result does not report this permutation. CSS
             synthesis ignores this argument.
-        gate_set: Custom gate set. If None, uses the standard gate set for the inferred family. For CSS
-            targets, the gate set may contain only CNOT and identity gates.
+        gate_set: Custom gate set. If None, uses the standard gate set for the inferred family. CSS
+            synthesis always uses the fixed basis of CNOT and identity gates. For CSS targets, the gate
+            set is only checked against this basis, so it may contain only CNOT and identity gates, and
+            leaving a gate out of the set does not exclude it.
         use_symmetry_breaking: Add symmetry-breaking constraints to prune the SAT search space.
         max_two_qubit_gates: Maximum total number of two-qubit (CX/CNOT) gates allowed in the
             circuit. Only meaningful for depth-optimal synthesis, where it constrains the CNOT

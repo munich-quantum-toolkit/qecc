@@ -338,15 +338,16 @@ def encode_css_depth(
     (Z propagates tgt→ctrl), so the pivot columns of the reduced matrix
     are the qubits initialized in |0⟩.
 
-    The circuit contains only CNOT and identity gates.
+    The encoding always uses the fixed basis of CNOT and identity gates. It does not choose gates
+    from ``gate_set``.
 
     Args:
         target: Target CSS matrix [L; H] (X-type or Z-type).
         k: Number of logical qubits.
         m_x: Number of stabilizer rows (rank of the stabilizer block).
         max_depth: Maximum circuit depth.
-        gate_set: Optional gate set. It may contain only CNOT and identity gates. If None, uses
-            the standard set {CX, ID}.
+        gate_set: Optional gate set, checked against the basis of CNOT and identity gates. Leaving a
+            gate out of the set does not exclude it. If None, uses the standard set {CX, ID}.
 
     Returns:
         Tuple of (solver, cx_vars, id_vars).

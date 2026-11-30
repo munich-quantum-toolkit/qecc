@@ -21,6 +21,9 @@ from mqt.qecc.circuit_synthesis.encoding import depth_optimal_encoding_circuit_n
 from mqt.qecc.circuit_synthesis.exact import search
 from mqt.qecc.circuit_synthesis.exact.encoding_interface import CliffordGateCountEncoding
 from mqt.qecc.circuit_synthesis.exact.gate_operations import (
+    CNOTGate,
+    IdentityGate,
+    SymbolicGateOperation,
     get_clifford_extended_gate_set,
     get_standard_clifford_gate_set,
 )
@@ -1006,6 +1009,24 @@ def test_css_synthesis_rejects_non_cnot_gates(
         synthesize_isometry_exact(
             checks, target_kind, objective, 0, 4, x_logicals, gate_set=get_clifford_extended_gate_set()
         )
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+@pytest.mark.parametrize("gate_set", [{"ID": IdentityGate}, {"CX": CNOTGate}])
+def test_css_synthesis_uses_fixed_basis(
+    repetition_code_check_matrix: CheckMatrix,
+    gate_set: dict[str, type[SymbolicGateOperation]],
+    objective: Objective,
+) -> None:
+    """Test that CSS synthesis accepts any subset of the CNOT and identity basis and still uses CNOT gates."""
+    result = synthesize_isometry_exact(
+        repetition_code_check_matrix, TargetKind.CSS_STATE, objective, 0, 4, gate_set=gate_set
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert isinstance(result.circuit, CNOTCircuit)
+    assert result.circuit.num_cnots() > 0
+    assert verify_css_state(result.circuit, repetition_code_check_matrix)
 
 
 # ---------------------------------------------------------------------------
