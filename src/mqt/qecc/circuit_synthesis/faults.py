@@ -106,13 +106,19 @@ class PureFaultSet:
 
         Args:
             circ: The CNOT circuit to generate faults from.
-            kind: The type of faults to generate ('X' or 'Z').
+            kind: The type of faults to generate ('X' or 'Z', in either case).
             reduce: Reduce faults by stabilizers induced by the circuit.
 
         Returns:
             A PureFaultSet containing the faults generated from the circuit.
+
+        Raises:
+            ValueError: If ``kind`` is not 'X' or 'Z'.
         """
-        assert kind.capitalize() in {"X", "Z"}, "Kind must be either 'X' or 'Z'."
+        kind = kind.upper()
+        if kind not in {"X", "Z"}:
+            msg = f"kind must be 'X' or 'Z', got {kind!r}."
+            raise ValueError(msg)
         num_qubits = circ.num_qubits()
         qubit_faults = [[fault] for fault in np.eye(num_qubits, dtype=np.int8)]
 
@@ -478,6 +484,8 @@ def t_distinct(fs1: PureFaultSet, fs2: PureFaultSet, t: int, stabs: npt.NDArray[
                 coset = symbolic_vector_add(stab_vec, p1)
                 # for all assignments to stab_vars, the coset element must have weight greater i+j
                 s.add(z3.ForAll(stab_vars, z3.PbGe([(v, 1) for v in coset], i + j + 1)))
+            else:
+                s.add(z3.PbGe([(v, 1) for v in p1], i + j + 1))
 
             if s.check() == z3.sat:
                 # if the solver finds a solution, the fault sets are not t-distinct

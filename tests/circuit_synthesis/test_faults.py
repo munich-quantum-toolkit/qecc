@@ -191,13 +191,13 @@ def test_from_cnot_circuit_z_faults():
 
 
 def test_from_cnot_circuit_invalid_kind():
-    """Test that an invalid fault kind raises an assertion error."""
+    """Test that an invalid fault kind raises a ValueError."""
     # Create a CNOT circuit
     circ = CNOTCircuit()
     circ.add_cnot(0, 1)
 
     # Attempt to generate faults with an invalid kind
-    with pytest.raises(AssertionError, match=r"Kind must be either 'X' or 'Z'."):
+    with pytest.raises(ValueError, match="kind must be 'X' or 'Z'"):
         PureFaultSet.from_cnot_circuit(circ, kind="Y")
 
 
@@ -639,6 +639,23 @@ def test_permute_qubits_inplace():
     fault_set.permute_qubits(permutation, inplace=True)
 
     assert fault_set != PureFaultSet.from_fault_array(faults), "Faults were not permuted correctly in place"
+
+
+def test_from_cnot_circuit_accepts_lowercase_kind() -> None:
+    """kind='z' gives the same faults as kind='Z'."""
+    circ = CNOTCircuit()
+    circ.add_cnot(0, 1)
+    circ.add_cnot(0, 2)
+    assert PureFaultSet.from_cnot_circuit(circ, kind="z") == PureFaultSet.from_cnot_circuit(circ, kind="Z")
+    assert PureFaultSet.from_cnot_circuit(circ, kind="z") != PureFaultSet.from_cnot_circuit(circ, kind="X")
+
+
+def test_t_distinct_low_weight_products_without_stabilizers() -> None:
+    """Equal products of weight at most i + j do not violate t-distinctness."""
+    fs = PureFaultSet.from_fault_array(np.array([[1, 0, 0]], dtype=np.int8))
+    assert t_distinct(fs, fs.copy(), 2) is True
+    high_weight = PureFaultSet.from_fault_array(np.array([[1, 1, 1]], dtype=np.int8))
+    assert t_distinct(high_weight, high_weight.copy(), 2) is False
 
 
 def test_coset_leaders_of_empty_fault_set_keep_shape() -> None:

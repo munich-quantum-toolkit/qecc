@@ -97,3 +97,48 @@ def test_decoding_circuit_measures_every_stabilizer(simulation_det: ModuleType, 
             assert sorted(q for q, a in cnots if a == ancilla) == support
         else:
             assert sorted(q for a, q in cnots if a == ancilla) == support
+
+
+def test_return_correction(simulation_det: ModuleType) -> None:
+    """The correction circuit applies the correction of the outcome in the basis of the prepared state."""
+    corrections = {0: np.zeros(3, dtype=np.int8), 1: np.array([1, 0, 1], dtype=np.int8)}
+    assert list(simulation_det.return_correction(0, corrections, zero_state=True)) == []
+    assert list(simulation_det.return_correction(1, corrections, zero_state=True)) == [{"X": {0, 2}}]
+    assert list(simulation_det.return_correction(1, corrections, zero_state=False)) == [{"Z": {0, 2}}]
+    assert simulation_det.return_correction(1, corrections, zero_state=True).noisy is False
+
+
+@pytest.mark.parametrize(
+    ("outcome", "correction_index", "flag", "expected"),
+    [
+        (0b1000, 0b10, False, True),  # verification outcome 10, no flag
+        (0b1001, 0b10, False, False),  # a flag triggered
+        (0b0100, 0b10, False, False),  # other verification outcome
+        (0b0011, 0b11, True, True),  # flag outcome 11
+        (0b0001, 0b11, True, False),  # other flag outcome
+    ],
+)
+def test_ndv_outcome_check(
+    simulation_det: ModuleType, outcome: int, correction_index: int, flag: bool, expected: bool
+) -> None:
+    """The first `cutoff` bits are verification outcomes, the other bits are flag outcomes."""
+    assert simulation_det.ndv_outcome_check(outcome, correction_index, 4, 2, flag) is expected
+
+
+@pytest.mark.parametrize("zero_state", [True, False])
+def test_decode_failure(simulation_det: ModuleType, zero_state: bool) -> None:
+    """A logical operator of the other type is a decoding failure, a stabilizer is not."""
+    from mqt.qecc.circuit_synthesis import LutDecoder  # ruff: ignore[import-outside-top-level]
+
+    code = CSSCode.from_code_name("Steane")
+    decoder = LutDecoder(code)
+    logical = code.Lx[0] if zero_state else code.Lz[0]
+    stabilizer = code.Hx[0] if zero_state else code.Hz[0]
+    num_syndromes = (code.Hz if zero_state else code.Hx).shape[0]
+    num_measurements = num_syndromes + code.n
+
+    def as_int(state: np.ndarray) -> int:
+        return int("".join(map(str, [0] * num_syndromes + list(state))), 2)
+
+    assert simulation_det.decode_failure(as_int(logical), code, decoder, zero_state, num_measurements)
+    assert not simulation_det.decode_failure(as_int(stabilizer), code, decoder, zero_state, num_measurements)
