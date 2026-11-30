@@ -31,7 +31,7 @@ from mqt.qecc.circuit_synthesis import (
     state_prep,
 )
 from mqt.qecc.circuit_synthesis.exact import search
-from mqt.qecc.circuit_synthesis.faults import PureFaultSet
+from mqt.qecc.circuit_synthesis.faults import PureFaultSet, stabilizer_equivalent
 from mqt.qecc.circuit_synthesis.synthesis_utils import SearchResult, iterative_search_with_timeout
 from mqt.qecc.codes import RotatedSurfaceCode, SquareOctagonColorCode
 
@@ -659,8 +659,9 @@ def test_compute_fault_set_recomputes_for_other_reduce_flag(steane_code: CSSCode
     reduced = [fs.copy() for fs in (sp_circ.compute_fault_set(2, reduce=True), sp_circ.x_fault_sets[0])]
     sp_circ.compute_fault_set(2, reduce=False)
     assert sp_circ._fault_sets_reduced == {True: False}  # ruff:ignore[private-member-access]
-    assert sp_circ.compute_fault_set(2, reduce=True) == reduced[0]
-    assert sp_circ.x_fault_sets[0] == reduced[1]
+    # The coset leaders are not unique, so compare the fault sets up to stabilizer equivalence.
+    assert stabilizer_equivalent(sp_circ.compute_fault_set(2, reduce=True), reduced[0], sp_circ.x_checks)
+    assert stabilizer_equivalent(sp_circ.x_fault_sets[0], reduced[1], sp_circ.x_checks)
 
 
 def test_hook_errors_of_weight_one_measurement_are_empty() -> None:
