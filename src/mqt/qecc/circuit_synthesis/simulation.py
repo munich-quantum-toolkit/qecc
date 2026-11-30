@@ -148,7 +148,13 @@ class NoisyNDFTStatePrepSimulator(ABC):
         Returns:
             The logical error rate per logical qubit (logical errors over accepted shots, divided by k), the
             acceptance rate (accepted shots over all shots), the number of logical errors and the number of shots.
+
+        Raises:
+            ValueError: If ``max_shots`` is less than 1.
         """
+        if max_shots is not None and max_shots < 1:
+            msg = f"max_shots must be at least 1 or None, got {max_shots}."
+            raise ValueError(msg)
         batch = min(shots_per_batch, shots)
         if max_shots is not None:
             batch = min(batch, max_shots)
@@ -223,7 +229,8 @@ class NoisyNDFTStatePrepSimulator(ABC):
         strength p on each of its qubits. The circuit under test gets only the noise of ``noise``.
 
         Args:
-            noise: The noise model to apply to the circuit under test and to the gadget CNOTs.
+            noise: The noise model to apply to the circuit under test. The gadget CNOTs and measurements are
+                noiseless.
             p: Strength of the depolarizing noise on the ancillary state of the gadget.
             shots: The number of shots to use.
             shots_per_batch: The number of shots per batch.

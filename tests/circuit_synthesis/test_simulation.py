@@ -362,6 +362,14 @@ def test_max_shots_stops_simulation_without_errors(steane_code: CSSCode, non_ft_
     assert (p_l, r_a, num_errors, num_shots) == (0.0, 1.0, 0, 1_000)
 
 
+@pytest.mark.parametrize("max_shots", [0, -1])
+def test_max_shots_must_be_positive(steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit, max_shots: int) -> None:
+    """A shot limit below 1 allows no batch, so the simulator rejects it."""
+    simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
+    with pytest.raises(ValueError, match="max_shots must be at least 1"):
+        simulator.logical_error_rate(make_uniform_error_model(0), shots=100, max_shots=max_shots)
+
+
 def test_secondary_gadget_depolarizes_only_its_ancillary_state(
     steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit
 ) -> None:
