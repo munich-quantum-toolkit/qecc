@@ -199,13 +199,24 @@ class DeterministicVerificationHelper:
         """Initialize the deterministic verification helper with a given state preparation circuit.
 
         Args:
-            state_prep: The state preparation circuit to compute the deterministic verification for (must be a CSS code and d<5).
+            state_prep: The state preparation circuit to compute the deterministic verification for. It must
+                tolerate at most one X fault and one Z fault, as for a CSS code with distance 3 or 4.
             use_optimal_verification: If True, the optimal verification stabilizers are computed, otherwise heuristic verification stabilizers are used.
             verify_x_first: If True, X-errors are verified first.
+
+        Raises:
+            ValueError: If ``state_prep`` must tolerate more than one X or Z fault. The helper verifies only the
+                fault sets of single faults.
         """
+        if max(state_prep.max_x_errors, state_prep.max_z_errors) > 1:
+            msg = (
+                "DeterministicVerificationHelper supports only state preparation circuits that tolerate at most one "
+                f"X and one Z fault (codes with distance 3 or 4), got max_x_errors={state_prep.max_x_errors} and "
+                f"max_z_errors={state_prep.max_z_errors}."
+            )
+            raise ValueError(msg)
         self.state_prep = state_prep
         self.code = state_prep.circ.get_code()
-        assert max(state_prep.max_x_errors, state_prep.max_z_errors) < 5, "Only d=3 and d=4 codes are supported."
         self.num_qubits = self.code.n
         self.verify_x_first = verify_x_first
         self.use_optimal_verification = use_optimal_verification
@@ -239,14 +250,17 @@ class DeterministicVerificationHelper:
         """
         for layer in range(2):
             logger.info(f"Computing non-deterministic verification stabilizers for layer {layer + 1}.")
-            stabs_all = all_gate_optimal_verification_stabilizers(
-                [self.fault_sets[layer]],
-                self.checks[layer],
-                min_timeout=min_timeout,
-                max_timeout=max_timeout,
-                max_ancillas=max_ancillas,
-                return_all_solutions=compute_all_solutions,
-            )[0]
+            if self.use_optimal_verification:
+                stabs_all = all_gate_optimal_verification_stabilizers(
+                    [self.fault_sets[layer]],
+                    self.checks[layer],
+                    min_timeout=min_timeout,
+                    max_timeout=max_timeout,
+                    max_ancillas=max_ancillas,
+                    return_all_solutions=compute_all_solutions,
+                )[0]
+            else:
+                stabs_all = [heuristic_verification_stabilizers([self.fault_sets[layer]], self.checks[layer])[0]]
             self._layers[layer] = [DeterministicVerification(stabs, {}) for stabs in stabs_all]
 
     def _compute_det_corrections(
@@ -270,7 +284,10 @@ class DeterministicVerificationHelper:
 
     @staticmethod
     def _trivial_hook_errors(hook_errors: PureFaultSet, stabs: npt.NDArray[np.int8]) -> bool:
-        """Checks if the hook errors are trivial (stabilizers) by checking if the rank of the code stabilizers is the same.
+        """Checks if all hook errors are trivial, that is, equivalent to an error of weight at most 1.
+
+        An error is equivalent to an error of weight at most 1 if the error, or the error times a single-qubit error,
+        is in the row space of ``stabs``.
 
         Args:
             hook_errors: The hook errors to check.
@@ -282,9 +299,9 @@ class DeterministicVerificationHelper:
         rank = mod2.rank(stabs)
         n = stabs.shape[1]
         for error in hook_errors:
-            single_qubit_deviation = (error + np.eye(n, dtype=np.int8)) % 2
-            stabs_plus_single_qubit = np.concatenate([stabs, single_qubit_deviation], axis=0)
-            if not any(mod2.rank(stabs_plus_single_qubit[:, :n]) == rank for _ in range(n)):
+            # The error is trivial if it is equal to a stabilizer times an error of weight 0 or 1.
+            candidates = np.vstack([error, (error + np.eye(n, dtype=np.int8)) % 2])
+            if not any(mod2.rank(np.vstack([stabs, candidate])) == rank for candidate in candidates):
                 return False
         return True
 
@@ -502,12 +519,21 @@ class DeterministicVerificationHelper:
         min_timeout: int = 1,
         max_timeout: int = 3600,
         max_ancillas: int | None = None,
-        use_optimal_verification: bool = True,
+        use_optimal_verification: bool | None = None,
     ) -> tuple[DeterministicVerification, DeterministicVerification]:
-        """Returns a tuple representing the first layer, second layer and hook error corrections."""
+        """Returns a tuple representing the first layer, second layer and hook error corrections.
+
+        Args:
+            min_timeout: The minimum time in seconds for each search.
+            max_timeout: The maximum time in seconds for each search.
+            max_ancillas: The maximum number of ancillas. The default is the number of stabilizer generators.
+            use_optimal_verification: If True, use gate-optimal verification stabilizers. If False, use heuristic
+                verification stabilizers. If None, use the value given to the constructor.
+        """
         if max_ancillas is None:
             max_ancillas = self.code.Hx.shape[0] + self.code.Hz.shape[0]
-        self.use_optimal_verification = use_optimal_verification
+        if use_optimal_verification is not None:
+            self.use_optimal_verification = use_optimal_verification
 
         self._compute_non_det_stabs(min_timeout=min_timeout, max_timeout=max_timeout, max_ancillas=max_ancillas)
 

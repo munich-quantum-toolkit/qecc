@@ -639,3 +639,10 @@ def test_permute_qubits_inplace():
     fault_set.permute_qubits(permutation, inplace=True)
 
     assert fault_set != PureFaultSet.from_fault_array(faults), "Faults were not permuted correctly in place"
+
+
+def test_coset_leaders_of_empty_fault_set_keep_shape() -> None:
+    """Mapping an empty fault set to coset leaders keeps the shape (0, n)."""
+    fs = PureFaultSet(4)
+    fs.faults_to_coset_leaders(np.array([[1, 1, 0, 0], [0, 0, 1, 1]], dtype=np.int8))
+    assert fs.faults.shape == (0, 4)

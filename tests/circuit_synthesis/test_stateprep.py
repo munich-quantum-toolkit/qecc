@@ -627,3 +627,51 @@ def test_heuristic_explicit_compatibility(logical_state: str, equivalent_string:
 
 #     assert combined_faults[0] == combined_1
 #     assert combined_faults[1] == combined_2
+
+
+def test_compute_fault_sets_after_empty_level(steane_code: CSSCode) -> None:
+    """A fault set after an empty fault set is empty and keeps the number of qubits."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    # For the logical |0> state, the Z fault sets are empty, so every higher Z fault set is empty too.
+    sp_circ.set_max_errors(3, 3)
+    sp_circ.compute_fault_sets()
+    assert [fs.faults.shape for fs in sp_circ.z_fault_sets] == [(0, 7)] * 3
+
+
+def test_set_max_errors_clears_cached_fault_sets(steane_code: CSSCode) -> None:
+    """After set_max_errors, the fault sets match the new maximum numbers of errors."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    sp_circ.compute_fault_sets()
+    assert len(sp_circ.x_fault_sets) == 1
+
+    sp_circ.set_max_errors(0, 0)
+    sp_circ.compute_fault_sets()
+    assert sp_circ.x_fault_sets == []
+    assert sp_circ.z_fault_sets == []
+    # With no faults to tolerate, no verification measurement is needed.
+    assert [reg.name for reg in heuristic_verification_circuit(sp_circ).qregs] == ["q"]
+
+
+def test_compute_fault_set_recomputes_for_other_reduce_flag(steane_code: CSSCode) -> None:
+    """The cached fault sets are recomputed if `reduce` changes."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    sp_circ.set_max_errors(2, 2)
+    reduced = [fs.copy() for fs in (sp_circ.compute_fault_set(2, reduce=True), sp_circ.x_fault_sets[0])]
+    sp_circ.compute_fault_set(2, reduce=False)
+    assert sp_circ._fault_sets_reduced == {True: False}  # ruff:ignore[private-member-access]
+    assert sp_circ.compute_fault_set(2, reduce=True) == reduced[0]
+    assert sp_circ.x_fault_sets[0] == reduced[1]
+
+
+def test_hook_errors_of_weight_one_measurement_are_empty() -> None:
+    """A measurement of weight 1 has no hook errors."""
+    hooks = state_prep.get_hook_errors([np.array([0, 1, 0, 0], dtype=np.int8)])
+    assert len(hooks) == 0
+    assert hooks.num_qubits == 4
+
+
+@pytest.mark.parametrize("state", ["all_zeros", "0+0", "0x"])
+def test_heuristic_prep_rejects_invalid_state(css_4_2_2_code: CSSCode, state: str) -> None:
+    """The state must be "all_zero", "all_plus" or k characters "0" and "+"."""
+    with pytest.raises(ValueError, match="state must be"):
+        heuristic_prep_circuit(css_4_2_2_code, state=state)

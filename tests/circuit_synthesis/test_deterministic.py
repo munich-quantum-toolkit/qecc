@@ -16,7 +16,14 @@ import pytest
 import stim
 
 from mqt.qecc import CSSCode
-from mqt.qecc.circuit_synthesis import CNOTCircuit, DeterministicVerificationHelper, FaultyStatePrepCircuit
+from mqt.qecc.circuit_synthesis import (
+    CNOTCircuit,
+    DeterministicVerificationHelper,
+    FaultyStatePrepCircuit,
+    heuristic_prep_circuit,
+    state_prep_det,
+)
+from mqt.qecc.circuit_synthesis.faults import PureFaultSet
 from mqt.qecc.codes import RotatedSurfaceCode
 
 from .utils import in_span
@@ -303,3 +310,48 @@ def test_surface_det_simulation(
         )
         simulation_results = simulator.dss_logical_error_rates(err_params, p_max, L, shots_dss)
         assert_scaling(simulation_results)
+
+
+def test_use_optimal_verification_false_does_not_run_the_gate_optimal_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With use_optimal_verification=False, the helper uses only heuristic verification stabilizers."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        msg = "gate-optimal search was used"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(state_prep_det, "all_gate_optimal_verification_stabilizers", fail)
+    helper = DeterministicVerificationHelper(sp_circ, use_optimal_verification=False)
+    layer_1, _ = helper.get_solution(max_timeout=5)
+    assert layer_1.stabs
+
+
+@pytest.mark.parametrize(("max_x_errors", "max_z_errors"), [(2, 1), (1, 2), (3, 3)])
+def test_helper_rejects_more_than_one_fault(max_x_errors: int, max_z_errors: int) -> None:
+    """The helper verifies only single faults, so it rejects circuits that must tolerate more."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+    sp_circ.set_max_errors(max_x_errors, max_z_errors)
+    with pytest.raises(ValueError, match="at most one"):
+        DeterministicVerificationHelper(sp_circ)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        [1, 1, 1, 1, 0, 0, 0],  # stabilizer
+        [1, 1, 1, 0, 0, 0, 0],  # stabilizer times a single-qubit error
+        [0, 0, 0, 0, 0, 0, 1],  # single-qubit error
+    ],
+)
+def test_hook_errors_equivalent_to_weight_at_most_one_are_trivial(error: list[int]) -> None:
+    """A hook error that is a stabilizer times an error of weight at most 1 is trivial."""
+    stabs = np.array([[1, 1, 1, 1, 0, 0, 0], [1, 1, 0, 0, 1, 1, 0], [1, 0, 1, 0, 1, 0, 1]], dtype=np.int8)
+    hook_errors = PureFaultSet.from_fault_array(np.array([error], dtype=np.int8))
+    assert DeterministicVerificationHelper._trivial_hook_errors(hook_errors, stabs)  # ruff:ignore[private-member-access]
+
+
+def test_hook_error_of_weight_two_is_not_trivial() -> None:
+    """A hook error that is not equivalent to an error of weight at most 1 is not trivial."""
+    stabs = np.array([[1, 1, 1, 1, 0, 0, 0], [1, 1, 0, 0, 1, 1, 0], [1, 0, 1, 0, 1, 0, 1]], dtype=np.int8)
+    hook_errors = PureFaultSet.from_fault_array(np.array([[0, 0, 0, 0, 0, 1, 1]], dtype=np.int8))
+    assert not DeterministicVerificationHelper._trivial_hook_errors(hook_errors, stabs)  # ruff:ignore[private-member-access]
