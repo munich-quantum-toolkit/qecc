@@ -70,3 +70,18 @@ def test_check_code_params() -> None:
     check_code_params({"n": 7, "k": 1})
     with pytest.raises(ValueError, match="must be positive"):
         check_code_params({"n": 7, "k": 0})
+
+
+def test_merge_json_files_warns_about_invalid_json(tmp_path: Path) -> None:
+    """A result file with incomplete JSON is skipped with a warning, an empty result file without one."""
+    point = tmp_path / "code" / "per_0.1"
+    point.mkdir(parents=True)
+    record = {"nr_runs": 10, "x_success_cnt": 9, "z_success_cnt": 8, "code_K": 1}
+    (point / "id_0.json").write_text(json.dumps(record), encoding="utf-8")
+    (point / "id_1.json").write_text("", encoding="utf-8")
+    (point / "id_2.json").write_text('{"nr_runs": 1', encoding="utf-8")
+
+    with pytest.warns(UserWarning, match="id_2.json"):
+        merge_json_files(str(tmp_path / "code"))
+
+    assert json.loads((tmp_path / "code.json").read_text(encoding="utf-8"))[0]["nr_runs"] == 10

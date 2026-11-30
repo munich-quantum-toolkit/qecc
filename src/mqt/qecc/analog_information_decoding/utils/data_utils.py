@@ -9,11 +9,11 @@
 
 from __future__ import annotations
 
-import contextlib
 import itertools
 import json
 import math
 import os
+import warnings
 from dataclasses import dataclass, fields
 from json.decoder import JSONDecodeError
 from pathlib import Path
@@ -387,8 +387,8 @@ def _merge_datasets_z(datasets_: list[dict[str, Any]]) -> dict[str, Any]:
 def _merge_json_files(input_path: str, merge: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
     """Merge the JSON result files in each subfolder of ``input_path`` and write the list of merged results.
 
-    The function writes the list to ``<parent of input_path>/<name of input_path>.json``. It skips files that are no
-    valid JSON.
+    The function writes the list to ``<parent of input_path>/<name of input_path>.json``. It skips empty files and
+    warns about other files that are no valid JSON.
 
     Args:
         input_path: Path of the input folder. It can be relative or absolute.
@@ -403,9 +403,14 @@ def _merge_json_files(input_path: str, merge: Callable[[list[dict[str, Any]]], d
         for file_path in folder_path.iterdir():
             if file_path.suffix != ".json":
                 continue
-            # Skip result files that are empty or incomplete.
-            with file_path.open(encoding="utf-8") as file, contextlib.suppress(JSONDecodeError):
-                data.append(json.load(file))
+            text = file_path.read_text(encoding="utf-8")
+            if not text.strip():
+                # A simulator creates an empty result file before its first save.
+                continue
+            try:
+                data.append(json.loads(text))
+            except JSONDecodeError:
+                warnings.warn(f"Skipped the result file {file_path}, which is no valid JSON.", stacklevel=3)
         merged_data = merge(data)
         if merged_data:
             output_data.append(merged_data)

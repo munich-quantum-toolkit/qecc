@@ -47,7 +47,7 @@ class AnalogTannergraphDecoder:
             ser: Syndrome error rate. The decoder computes ``sigma`` from it.
 
         Raises:
-            ValueError: If neither or both of ``sigma`` and ``ser`` are given.
+            ValueError: If neither or both of ``sigma`` and ``ser`` are given, or if ``sigma`` is negative.
         """
         self.m, self.n = pcm.shape
         self.H = pcm
@@ -63,6 +63,9 @@ class AnalogTannergraphDecoder:
             sigma = simulation_utils.get_sigma_from_syndr_er(ser)
         elif ser is not None:
             msg = "Only one of sigma or ser must be specified"
+            raise ValueError(msg)
+        if sigma < 0.0:
+            msg = f"sigma must not be negative, got {sigma}"
             raise ValueError(msg)
         self.sigma: float = sigma
 

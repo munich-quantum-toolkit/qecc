@@ -274,3 +274,9 @@ def test_save_interval_one_checks_convergence(
     monkeypatch.setattr(analog_tannergraph_decoding, "is_converged", not_converged)
     _atd_simulator(pcm, code_params, save_interval=1).run(3)
     assert checks == [1, 2, 3]
+
+
+def test_decoder_rejects_negative_sigma(atd: AnalogTannergraphDecoder, error_channel: NDArray[np.float64]) -> None:
+    """A standard deviation cannot be negative."""
+    with pytest.raises(ValueError, match="must not be negative"):
+        AnalogTannergraphDecoder(pcm=atd.H, bp_params=atd.bp_params, error_channel=error_channel, sigma=-0.1)
