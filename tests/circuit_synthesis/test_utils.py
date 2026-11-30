@@ -23,6 +23,7 @@ from mqt.qecc.circuit_synthesis.circuit_utils import (
     compact_stim_circuit,
     compose_circuits,
     compose_compact_stim_circuits,
+    get_stim_qubit_values,
     measured_qubits,
     num_two_qubit_gates,
     qiskit_to_stim_circuit,
@@ -945,3 +946,14 @@ def test_collect_circuit_layers_keeps_pauli_product_rotations(circ: str) -> None
     """A Pauli product rotation stays one product, not one rotation per factor."""
     original = stim.Circuit(circ)
     assert sum(collect_circuit_layers(original), stim.Circuit()).to_tableau() == original.to_tableau()
+
+
+def test_get_stim_qubit_values_skips_combiners() -> None:
+    """The qubit values of a Pauli product measurement are its qubits, without the combiners."""
+    assert get_stim_qubit_values(stim.Circuit("MPP X0*Z2")[0]) == [0, 2]
+
+
+def test_get_stim_qubit_values_rejects_measurement_records() -> None:
+    """A measurement record is no qubit, so it has no qubit value."""
+    with pytest.raises(ValueError, match="not all qubits"):
+        get_stim_qubit_values(stim.Circuit("M 0\nCX rec[-1] 1")[1])

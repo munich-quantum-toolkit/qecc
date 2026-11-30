@@ -273,15 +273,31 @@ def test_idle_noise_keeps_gate_arguments(model: type[CircuitLevelNoiseIdlingPara
     assert Circuit("X_ERROR(0.1) 0") == Circuit(str(noisy).split("\n")[2])
 
 
-def test_sequential_idle_noise_keeps_annotations() -> None:
+@pytest.mark.parametrize("resets_alap", [False, True])
+def test_sequential_idle_noise_keeps_annotations(resets_alap: bool) -> None:
     """The sequential model keeps detectors and observables in place, so their record targets stay valid."""
     circ = Circuit("R 0 1\nCX 0 1\nM 0 1\nDETECTOR rec[-1] rec[-2]\nOBSERVABLE_INCLUDE(0) rec[-1]")
-    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05)
+    noise = CircuitLevelNoiseIdlingSequential(
+        p_tqg=0.01, p_sqg=0.02, p_meas=0.03, p_init=0.04, p_idle=0.05, resets_alap=resets_alap
+    )
     noisy = noise.apply(circ)
     assert [instr.name for instr in noisy][-2:] == ["DETECTOR", "OBSERVABLE_INCLUDE"]
     assert noisy.num_detectors == 1
     assert noisy.num_observables == 1
     noisy.detector_error_model()
+
+
+def test_sequential_idle_noise_ignores_ticks() -> None:
+    """The sequential model makes one time step per gate, so a TICK adds no time step and no idle noise."""
+    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0.05)
+    assert noise.apply(Circuit("R 0 1\nTICK\nH 0\nTICK\nM 0 1")) == noise.apply(Circuit("R 0 1\nH 0\nM 0 1"))
+
+
+def test_sequential_idle_noise_rejects_repeat_blocks() -> None:
+    """The sequential model cannot split a REPEAT block into time steps."""
+    noise = CircuitLevelNoiseIdlingSequential(p_tqg=0, p_sqg=0, p_meas=0, p_init=0, p_idle=0.05)
+    with pytest.raises(ValueError, match="REPEAT"):
+        noise.apply(Circuit("R 0\nREPEAT 2 {\n    H 0\n}"))
 
 
 def test_parallel_idle_noise_rejects_annotations() -> None:
