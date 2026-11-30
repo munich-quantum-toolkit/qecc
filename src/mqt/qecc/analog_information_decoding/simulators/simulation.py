@@ -9,10 +9,7 @@
 
 from __future__ import annotations
 
-import json
-import locale
 import math
-from pathlib import Path
 from timeit import default_timer as timer
 from typing import TYPE_CHECKING, Any
 
@@ -21,8 +18,8 @@ from ldpc.bposd_decoder import BpOsdDecoder
 
 from ..utils.data_utils import (
     calculate_error_rates,
+    check_code_params,
     is_converged,
-    replace_inf,
 )
 from ..utils.data_utils import create_outpath as get_outpath
 from ..utils.simulation_utils import (
@@ -37,7 +34,7 @@ from ..utils.simulation_utils import (
     get_signed_from_binary,
     get_virtual_check_init_vals,
     is_logical_err,
-    set_seed,
+    write_results,
 )
 
 if TYPE_CHECKING:
@@ -75,7 +72,11 @@ class SingleShotSimulator:
     ) -> None:
         """Initialize simulator.
 
+        The simulator creates its result file in ``results/`` at the first save, not on construction. The ``seed``
+        seeds the random number generator that samples the data and syndrome errors.
+
         Raises:
+            ValueError: If ``code_params["k"]`` is not positive.
             NotImplementedError: If ``analog_info`` is True. MQT QECC has no soft-information decoder for the analog
                 syndrome. Use ``analog_tg`` for analog syndrome decoding.
         """
@@ -85,7 +86,7 @@ class SingleShotSimulator:
                 "Use analog_tg=True to decode the analog syndrome with the analog Tanner graph."
             )
             raise NotImplementedError(msg)
-        set_seed(seed)
+        check_code_params(code_params)
         self.codename = codename
         self.data_err_rate = per
         self.syndr_err_rate = ser
@@ -110,7 +111,8 @@ class SingleShotSimulator:
         self.code_params = code_params
 
         self.input_values = self.__dict__.copy()
-        self.outfile = get_outpath(**self.input_values)
+        self.outfile: str | None = None
+        self.rng = np.random.default_rng(seed)
 
         # Set parity check matrices
         self.Hx = hx
@@ -155,6 +157,9 @@ class SingleShotSimulator:
         if self.analog_info or self.analog_tg:
             self.sigma_x = get_sigma_from_syndr_er(self.x_syndr_error_channel[0])
             self.sigma_z = get_sigma_from_syndr_er(self.z_syndr_error_channel[0])
+        else:  # hard syndrome noise has no standard deviation
+            self.sigma_x = 0.0
+            self.sigma_z = 0.0
 
         # if we want to decode with the analog tanner graph method construct respective matrices.
         # These are assumed to exist in the *_setup() methods
@@ -188,6 +193,7 @@ class SingleShotSimulator:
                 nr_qubits=self.n,
                 channel_probs=self.data_error_channel,
                 residual_err=residual_err,
+                rng=self.rng,
             )
             # by our convention, we call the syndrome after the error that is occurred
             # however, the check_error_rate depends on which check errors,
@@ -216,6 +222,7 @@ class SingleShotSimulator:
             nr_qubits=self.n,
             channel_probs=self.data_error_channel,
             residual_err=residual_err,
+            rng=self.rng,
         )
 
         # X-syndrome: sx = Hz * ex
@@ -258,12 +265,12 @@ class SingleShotSimulator:
 
         if not math.isclose(self.syndr_err_rate, 0.0):
             if self.analog_info or self.analog_tg:  # analog syndrome error with converted sigma
-                x_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=x_syndrome, sigma=self.sigma_x)
-                z_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=z_syndrome, sigma=self.sigma_z)
+                x_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=x_syndrome, sigma=self.sigma_x, rng=self.rng)
+                z_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=z_syndrome, sigma=self.sigma_z, rng=self.rng)
             else:  # usual pauli error channel syndrome error
-                x_syndrome_err = generate_syndr_err(channel_probs=self.x_syndr_error_channel)
+                x_syndrome_err = generate_syndr_err(channel_probs=self.x_syndr_error_channel, rng=self.rng)
                 x_syndrome_w_err = (x_syndrome + x_syndrome_err) % 2
-                z_syndrome_err = generate_syndr_err(channel_probs=self.z_syndr_error_channel)
+                z_syndrome_err = generate_syndr_err(channel_probs=self.z_syndr_error_channel, rng=self.rng)
                 z_syndrome_w_err = (z_syndrome + z_syndrome_err) % 2
         else:
             x_syndrome_w_err = np.copy(x_syndrome)
@@ -685,7 +692,10 @@ class SingleShotSimulator:
         x_bp_iters: int,
         z_bp_iters: int,
     ) -> dict[str, Any]:
-        """Saves the results of the simulation to a json file."""
+        """Compute the error rates, save them to the result file and return them.
+
+        At the first save, the method creates the result file in ``results/``.
+        """
         x_ler, x_ler_eb, x_wer, x_wer_eb = calculate_error_rates(x_success_cnt, runs, self.code_params)
         z_ler, z_ler_eb, z_wer, z_wer_eb = calculate_error_rates(z_success_cnt, runs, self.code_params)
 
@@ -705,23 +715,15 @@ class SingleShotSimulator:
             "z_wer": z_wer,
             "z_wer_eb": z_wer_eb,
             "z_success_cnt": z_success_cnt,
-            "avg_x_bp_iter": x_bp_iters / runs,
-            "avg_z_bp_iter": z_bp_iters / runs,
+            "avg_x_bp_iters": x_bp_iters / runs,
+            "avg_z_bp_iters": z_bp_iters / runs,
             "decoding_time": self._total_decoding_time,
         }
 
         output.update(self.input_values)
-        output["bias"] = replace_inf(output["bias"])  # ty: ignore[invalid-argument-type]
-
-        with Path(self.outfile).open(encoding=locale.getpreferredencoding(False)) as f:
-            f.write(
-                json.dumps(
-                    output,
-                    ensure_ascii=False,
-                    indent=4,
-                    default=lambda o: o.__dict__,
-                )
-            )
+        if self.outfile is None:
+            self.outfile = get_outpath(**self.input_values)
+        write_results(output, self.outfile)
         return output
 
     def run(self, samples: int) -> dict[str, Any]:
@@ -751,32 +753,4 @@ class SingleShotSimulator:
                     print("Result has converged.")  # ruff:ignore[print]
                     break
 
-        x_ler, x_ler_eb, x_wer, x_wer_eb = calculate_error_rates(x_success_cnt, runs, self.code_params)
-        z_ler, z_ler_eb, z_wer, z_wer_eb = calculate_error_rates(z_success_cnt, runs, self.code_params)
-        avg_x_bp_iter = x_bp_iters / runs
-        avg_z_bp_iter = z_bp_iters / runs
-        output = {
-            "code_K": self.code_params["k"],
-            "code_N": self.code_params["n"],
-            "nr_runs": runs,
-            "pers": self.data_err_rate,
-            "sers": self.syndr_err_rate,
-            "x_ler": x_ler,
-            "x_ler_eb": x_ler_eb,
-            "x_wer": x_wer,
-            "x_wer_eb": x_wer_eb,
-            "x_success_cnt": x_success_cnt,
-            "z_ler": z_ler,
-            "z_ler_eb": z_ler_eb,
-            "z_wer": z_wer,
-            "z_wer_eb": z_wer_eb,
-            "z_success_cnt": z_success_cnt,
-            "avg_x_bp_iters": avg_x_bp_iter,
-            "avg_z_bp_iters": avg_z_bp_iter,
-            "decoding_time": self._total_decoding_time,
-        }
-
-        output.update(self.input_values)
-
-        self.save_results(x_success_cnt, z_success_cnt, runs, x_bp_iters=x_bp_iters, z_bp_iters=z_bp_iters)
-        return output
+        return self.save_results(x_success_cnt, z_success_cnt, runs, x_bp_iters=x_bp_iters, z_bp_iters=z_bp_iters)

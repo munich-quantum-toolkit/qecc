@@ -13,12 +13,16 @@ import itertools
 import json
 import math
 import os
+import warnings
 from dataclasses import dataclass, fields
 from json.decoder import JSONDecodeError
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @dataclass
@@ -76,6 +80,19 @@ def load_data(
     return data
 
 
+def check_code_params(code_params: dict[str, Any]) -> None:
+    """Check that the code parameters describe a code with at least one logical qubit.
+
+    The word error rate divides by the number of logical qubits ``k``.
+
+    Raises:
+        ValueError: If ``code_params["k"]`` is not positive.
+    """
+    if code_params["k"] < 1:
+        msg = f"code_params['k'] must be positive, got {code_params['k']}"
+        raise ValueError(msg)
+
+
 def calculate_error_rates(
     success_cnt: int, runs: int, code_params: dict[str, int]
 ) -> tuple[float, float, float, float]:
@@ -125,7 +142,7 @@ def create_outpath(
     analog_tg: bool = False,
     repetitions: int | None = None,
     experiment: str = "wer_per_round",
-    **kwargs: dict[str, Any],
+    **kwargs: Any,  # ruff:ignore[any-type]
 ) -> str:
     """Creates a path for storing simulation results."""
     path = f"results/{experiment:s}/"
@@ -162,7 +179,9 @@ def create_outpath(
         if "sigma" in kwargs:
             path += f"per_{kwargs['data_err_rate']:.3e}_sigma_{kwargs['sigma']:.3e}/"
         if "z_sigma" in kwargs:
-            path += f"per_{kwargs['data_err_rate']:.3e}_x_sigma_{kwargs['x_sigma']:.3e}_z_sigma_{kwargs['z_sigma']:.3e}"
+            path += (
+                f"per_{kwargs['data_err_rate']:.3e}_x_sigma_{kwargs['x_sigma']:.3e}_z_sigma_{kwargs['z_sigma']:.3e}/"
+            )
     else:
         path += f"per_{kwargs['data_err_rate']:.3e}_ser_{kwargs['syndr_err_rate']:.3e}/"
 
@@ -365,164 +384,85 @@ def _merge_datasets_z(datasets_: list[dict[str, Any]]) -> dict[str, Any]:
     return merged_data
 
 
-def merge_json_files(input_path: str) -> None:
-    """Iterates through all subfolders in the input folder, loads all JSON files in each subfolder.
+def _merge_json_files(input_path: str, merge: Callable[[list[dict[str, Any]]], dict[str, Any]]) -> None:
+    """Merge the JSON result files in each subfolder of ``input_path`` and write the list of merged results.
 
-    and merges them using the `merge_datasets` function. The resulting dictionaries are
-    stored in a list and then dumped as a JSON file in the input folder.
+    The function writes the list to ``<parent of input_path>/<name of input_path>.json``. It skips empty files and
+    warns about other files that are no valid JSON.
 
     Args:
-        input_path (str): The path to the input folder.
-
-    Returns:
-        None
+        input_path: Path of the input folder. It can be relative or absolute.
+        merge: Function that merges the results of one subfolder. An empty dictionary means no result.
     """
     output_data: list[dict[str, Any]] = []
-    for folder_name in Path(input_path).iterdir():
-        folder_path = input_path / folder_name
+    for folder_path in Path(input_path).iterdir():
         if not folder_path.is_dir():
             continue
 
         data: list[dict[str, Any]] = []
-        for filename in folder_path.iterdir():
-            if filename.suffix == ".json":
-                file_path = folder_path / filename
-                with file_path.open() as file:
-                    try:
-                        json_data = json.load(file)
-                        data.append(json_data)
-                    except JSONDecodeError:
-                        # don't care about json decode error here
-                        pass
-        merged_data = merge_datasets(data)
+        for file_path in folder_path.iterdir():
+            if file_path.suffix != ".json":
+                continue
+            text = file_path.read_text(encoding="utf-8")
+            if not text.strip():
+                # A simulator creates an empty result file before its first save.
+                continue
+            try:
+                data.append(json.loads(text))
+            except JSONDecodeError:
+                warnings.warn(f"Skipped the result file {file_path}, which is no valid JSON.", stacklevel=3)
+        merged_data = merge(data)
         if merged_data:
             output_data.append(merged_data)
 
-    # save output to parent directory
     code_name = Path(input_path).name
     parent_dir = (Path(input_path) / os.pardir).resolve()
-    with (parent_dir / f"{code_name:s}.json").open("w") as output_file:
+    with (parent_dir / f"{code_name:s}.json").open("w", encoding="utf-8") as output_file:
         json.dump(output_data, output_file, ensure_ascii=False, indent=4)
+
+
+def merge_json_files(input_path: str) -> None:
+    """Merge the JSON result files in each subfolder of ``input_path`` with :func:`merge_datasets`.
+
+    The function writes the list of merged results to ``<parent of input_path>/<name of input_path>.json``.
+
+    Args:
+        input_path: Path of the input folder.
+    """
+    _merge_json_files(input_path, merge_datasets)
 
 
 def merge_json_files_x(input_path: str) -> None:
-    """Iterates through all subfolders in the input folder, loads all JSON files in each subfolder.
+    """Merge the X results of the JSON result files in each subfolder of ``input_path``.
 
-    and merges them using the `merge_datasets` function. The resulting dictionaries are
-    stored in a list and then dumped as a JSON file in the input folder.
+    The function writes the list of merged results to ``<parent of input_path>/<name of input_path>.json``.
 
     Args:
-        input_path (str): The path to the input folder.
-
-    Returns:
-        None
+        input_path: Path of the input folder.
     """
-    output_data: list[dict[str, Any]] = []
-    for folder_name in Path(input_path).iterdir():
-        folder_path = input_path / folder_name
-        if not folder_path.is_dir():
-            continue
-
-        data: list[dict[str, Any]] = []
-        for filename in folder_path.iterdir():
-            if filename.suffix == ".json":
-                with (folder_path / filename).open() as file:
-                    try:
-                        json_data = json.load(file)
-                        data.append(json_data)
-                    except JSONDecodeError:
-                        # don't care about json decode error here
-                        pass
-        merged_data = _merge_datasets_x(data)
-        if merged_data:
-            output_data.append(merged_data)
-
-    # save output to parent directory
-    code_name = Path(input_path).name
-    parent_dir = (Path(input_path) / os.pardir).resolve()
-    with (parent_dir / f"{code_name:s}.json").open("w") as output_file:
-        json.dump(output_data, output_file, ensure_ascii=False, indent=4)
+    _merge_json_files(input_path, _merge_datasets_x)
 
 
 def merge_json_files_z(input_path: str) -> None:
-    """Iterates through all subfolders in the input folder, loads all JSON files in each subfolder.
+    """Merge the Z results of the JSON result files in each subfolder of ``input_path``.
 
-    and merges them using the `merge_datasets` function. The resulting dictionaries are
-    stored in a list and then dumped as a JSON file in the input folder.
+    The function writes the list of merged results to ``<parent of input_path>/<name of input_path>.json``.
 
     Args:
-        input_path (str): The path to the input folder.
-
-    Returns:
-        None
+        input_path: Path of the input folder.
     """
-    output_data: list[dict[str, Any]] = []
-    for folder_name in Path(input_path).iterdir():
-        folder_path = input_path / folder_name
-
-        if not folder_path.is_dir():
-            continue
-
-        data: list[dict[str, Any]] = []
-        for filename in folder_path.iterdir():
-            if filename.suffix == ".json":
-                with (folder_path / filename).open() as file:
-                    try:
-                        json_data = json.load(file)
-                        data.append(json_data)
-                    except JSONDecodeError:
-                        # don't care about json decode error here
-                        pass
-        merged_data = _merge_datasets_z(data)
-        if merged_data:
-            output_data.append(merged_data)
-
-    # save output to parent directory
-    code_name = Path(input_path).name
-    parent_dir = (Path(input_path) / os.pardir).resolve()
-    with (parent_dir / f"{code_name:s}.json").open("w") as output_file:
-        json.dump(output_data, output_file, ensure_ascii=False, indent=4)
+    _merge_json_files(input_path, _merge_datasets_z)
 
 
 def merge_json_files_xz(input_path: str) -> None:
-    """Iterates through all subfolders in the input folder, loads all JSON files in each subfolder.
+    """Merge the X and Z results of the JSON result files in each subfolder of ``input_path`` separately.
 
-    and merges them using the `merge_datasets` function. The resulting dictionaries are
-    stored in a list and then dumped as a JSON file in the input folder.
+    The function writes the list of merged results to ``<parent of input_path>/<name of input_path>.json``.
 
     Args:
-        input_path (str): The path to the input folder.
-
-    Returns:
-        None
+        input_path: Path of the input folder.
     """
-    output_data: list[dict[str, Any]] = []
-    for folder_name in Path(input_path).iterdir():
-        folder_path = input_path / folder_name
-        if not folder_path.is_dir():
-            continue
-
-        data: list[dict[str, Any]] = []
-        for filename in folder_path.iterdir():
-            if filename.suffix == ".json":
-                with (folder_path / filename).open() as file:
-                    try:
-                        json_data = json.load(file)
-                        data.append(json_data)
-                    except JSONDecodeError:
-                        # don't care about json decode error here
-                        pass
-        merged_data_x = _merge_datasets_x(data)
-        merged_data_z = _merge_datasets_z(data)
-        merged_data = _combine_xz_data(merged_data_x, merged_data_z)
-        if merged_data:
-            output_data.append(merged_data)
-
-    # save output to parent directory
-    code_name = Path(input_path).name
-    parent_dir = (Path(input_path) / os.pardir).resolve()
-    with (parent_dir / f"{code_name:s}.json").open("w") as output_file:
-        json.dump(output_data, output_file, ensure_ascii=False, indent=4)
+    _merge_json_files(input_path, lambda data: _combine_xz_data(_merge_datasets_x(data), _merge_datasets_z(data)))
 
 
 def _combine_xz_data(xdata: dict[str, Any] | None, zdata: dict[str, Any] | None) -> dict[str, Any]:

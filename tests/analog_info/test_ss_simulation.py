@@ -9,8 +9,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest import mock
 
 import numpy as np
 import pytest
@@ -25,8 +26,6 @@ from mqt.qecc.analog_information_decoding.utils.simulation_utils import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from numpy.typing import NDArray
 
 from mqt.qecc.analog_information_decoding.utils.data_utils import BpParams
@@ -179,8 +178,7 @@ def test_two_state_initialization(two_stage_simulator: SingleShotSimulator) -> N
 
 def test_single_sample(single_stage_analog_simulator: SingleShotSimulator) -> None:
     """Test single sample overall."""
-    with mock.patch("pathlib.Path.open"), mock.patch("json.dump"):
-        res = single_stage_analog_simulator.run(1)
+    res = single_stage_analog_simulator.run(1)
     assert res is not None
     assert res["pers"] == pytest.approx(0.1)
     assert res["code_N"] == 7
@@ -235,7 +233,7 @@ def _fixed_errors(monkeypatch: pytest.MonkeyPatch, x_err: NDArray[np.int32], z_e
     monkeypatch.setattr(
         simulation,
         "generate_err",
-        lambda nr_qubits, channel_probs, residual_err: (x_err.copy(), z_err.copy()),  # ruff: ignore[unused-lambda-argument]
+        lambda nr_qubits, channel_probs, residual_err, rng: (x_err.copy(), z_err.copy()),  # ruff: ignore[unused-lambda-argument]
     )
 
 
@@ -371,3 +369,106 @@ def test_analog_info_is_rejected(
             analog_info=True,
         )
     assert not any(tmp_path.iterdir())
+
+
+def test_run_writes_result_file(single_stage_analog_simulator: SingleShotSimulator) -> None:
+    """The simulator writes its results, with the error bias as a list, to a JSON file."""
+    single_stage_analog_simulator.run(2)
+    assert single_stage_analog_simulator.outfile is not None
+    data = json.loads(Path(single_stage_analog_simulator.outfile).read_text(encoding="utf-8"))
+    assert data["nr_runs"] == 2
+    assert data["bias"] == [1.0, 1.0, 1.0]
+
+
+def test_constructor_writes_no_file(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The simulator creates its result file at the first save, not on construction."""
+    hx, hz = toric_code_checks
+    sim = _two_stage_simulator_without_logicals(hx, hz, tmp_path, monkeypatch)
+    assert sim.outfile is None
+    assert not any(tmp_path.iterdir())
+
+
+def _hard_syndrome_simulator(
+    hx: NDArray[np.int32], hz: NDArray[np.int32], single_stage: bool, seed: int = 1
+) -> SingleShotSimulator:
+    return SingleShotSimulator(
+        codename="toric3",
+        per=0.05,
+        ser=0.05,
+        single_stage=single_stage,
+        seed=seed,
+        bias=np.array([1.0, 1.0, 1.0]),
+        x_meta=False,
+        z_meta=False,
+        sus_th_depth=2,
+        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        hx=hx,
+        hz=hz,
+        mx=None,
+        mz=None,
+        lx=None,
+        lz=None,
+        code_params={"n": hx.shape[1], "k": 2},
+    )
+
+
+@pytest.mark.parametrize("single_stage", [True, False])
+def test_hard_syndrome_sample(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool
+) -> None:
+    """Decoding with hard syndrome noise needs no standard deviation of analog syndrome noise."""
+    sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=single_stage)
+    x_fail, z_fail = sim._single_sample()  # ruff:ignore[private-member-access]
+    assert isinstance(x_fail, bool)
+    assert isinstance(z_fail, bool)
+
+
+def test_same_seed_gives_same_samples(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two simulators with the same seed sample the same data errors."""
+    sampled: list[NDArray[np.int32]] = []
+    generate_err = simulation.generate_err
+
+    def record(*args: object, **kwargs: object) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
+        x_err, z_err = generate_err(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        sampled.append(np.concatenate([x_err, z_err]))
+        return x_err, z_err
+
+    monkeypatch.setattr(simulation, "generate_err", record)
+    samples = []
+    for _ in range(2):
+        sampled.clear()
+        sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=False, seed=7)
+        for _ in range(10):
+            sim._single_sample()  # ruff:ignore[private-member-access]
+        samples.append(np.array(sampled))
+    assert samples[0].any()
+    assert np.array_equal(samples[0], samples[1])
+
+
+def test_rejects_code_without_logical_qubits(toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]]) -> None:
+    """The word error rate divides by the number of logical qubits, so k=0 is rejected."""
+    hx, hz = toric_code_checks
+    with pytest.raises(ValueError, match="must be positive"):
+        SingleShotSimulator(
+            codename="toric3",
+            per=0.05,
+            ser=0.05,
+            single_stage=False,
+            seed=1,
+            bias=np.array([1.0, 1.0, 1.0]),
+            x_meta=False,
+            z_meta=False,
+            sus_th_depth=1,
+            bp_params=BpParams(osd_order=0, osd_method="osd0"),
+            hx=hx,
+            hz=hz,
+            mx=None,
+            mz=None,
+            lx=None,
+            lz=None,
+            code_params={"n": hx.shape[1], "k": 0},
+        )
