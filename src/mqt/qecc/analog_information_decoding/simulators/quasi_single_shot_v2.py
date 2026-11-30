@@ -15,7 +15,7 @@ import numpy as np
 from ldpc.bposd_decoder import BpOsdDecoder
 from pymatching import Matching
 
-from ..utils.data_utils import _check_convergence
+from ..utils.data_utils import _check_convergence, check_code_params
 from ..utils.simulation_utils import (
     error_channel_setup,
     generate_err,
@@ -23,9 +23,9 @@ from ..utils.simulation_utils import (
     get_binary_from_analog,
     get_noisy_analog_syndrome,
     get_sigma_from_syndr_er,
+    get_signed_from_binary,
     is_logical_err,
     save_results,
-    set_seed,
 )
 from .memory_experiment_v2 import (
     build_multiround_pcm,
@@ -59,7 +59,7 @@ class QssSimulator:
         repetitions: int = 0,
         rounds: int = 0,
         experiment: str = "qss",
-        outpath: str = "/",
+        outpath: str | None = None,
         **kwargs: Any,  # ruff:ignore[any-type]
     ) -> None:
         """Initialize QSS Simulator.
@@ -73,16 +73,20 @@ class QssSimulator:
         :param codename: name of the code
         :param bp_params: BP decoder parameters
         :param check_side: side of the check (X or Z)
-        :param seed: random seed
+        :param seed: seed of the random number generator that samples the data and syndrome errors
         :param analog_tg: switch analog decoding on/off
         :param repetitions: number of syndrome measurements in the decoding window. Must be even and positive.
         :param rounds: number of syndrome measurements in the simulation. The last measurement is perfect. The decoder
             runs when the window is full, first after ``repetitions`` measurements and then after every
             ``repetitions / 2`` further measurements. The last run must contain the last measurement, so ``rounds``
             must equal ``repetitions + j * repetitions / 2`` for an integer ``j >= 0``.
-        :param experiment: name of experiment, for outpath creation
-        :param kwargs:
+        :param experiment: name of experiment
+        :param outpath: path of the JSON result file. If None, the simulator writes no file.
+        :param kwargs: ``save_interval`` (number of samples between two saves and convergence checks) and
+            ``eb_precision`` (relative error bar at which the simulation stops)
+        :raises ValueError: if ``code_params["k"]`` is not positive.
         """
+        check_code_params(code_params)
         self.H = pcm
         self.data_err_rate = per
         self.syndr_err_rate = ser
@@ -113,11 +117,12 @@ class QssSimulator:
 
         self.rounds = rounds
         self.experiment = experiment
-        set_seed(seed)
         self.code_params = code_params
         self.input_values = self.__dict__.copy()
 
         self.outfile = outpath
+
+        self.rng = np.random.default_rng(seed)
 
         # Remove Arrays
         del self.input_values["H"]
@@ -164,7 +169,8 @@ class QssSimulator:
         # are initialized with the syndrome error channel
         channel_probs[self.check_block_size :] = np.array(self.syndr_err_channel.tolist() * (self.repetitions))
 
-        # If we do ATG decoding, initialize sigma (syndrome noise strength)
+        # If we do ATG decoding, initialize sigma (syndrome noise strength). Hard syndrome noise has no sigma.
+        self.sigma = 0.0
         if self.analog_tg:
             self.sigma = get_sigma_from_syndr_er(
                 self.syndr_err_channel[0]  # x/z + y
@@ -188,9 +194,9 @@ class QssSimulator:
     def _decode_multiround(
         self,
         syndrome_mat: NDArray[np.int32],
-        analog_syndr_mat: NDArray[np.float64],
+        analog_syndr_mat: NDArray[np.float64] | None,
         last_round: bool = False,
-    ) -> tuple[Any, NDArray[np.int32], NDArray[np.float64], int]:
+    ) -> tuple[Any, NDArray[np.int32], NDArray[np.float64] | None, int]:
         decoded, syndrome, analog_syndr, bp_iter = decode_multiround(
             syndrome=syndrome_mat,
             pcm=self.H,
@@ -204,7 +210,6 @@ class QssSimulator:
             channel_probs=self.channel_probs,
             decoding_method=self.decoding_method,
         )
-        assert analog_syndr is not None
         return decoded, syndrome, analog_syndr, bp_iter
 
     def _single_sample(self) -> int:
@@ -212,8 +217,10 @@ class QssSimulator:
         # each column == measurement result of a single timestep
         syndrome_mat: NDArray[np.int32] = np.zeros((self.num_checks, self.repetitions), dtype=np.int32)
 
+        # The analog syndrome matrix exists only for analog Tanner graph decoding.
+        analog_syndr_mat: NDArray[np.float64] | None = None
         if self.analog_tg:
-            analog_syndr_mat: NDArray[np.float64] = np.zeros((self.num_checks, self.repetitions), dtype=np.float64)
+            analog_syndr_mat = np.zeros((self.num_checks, self.repetitions), dtype=np.float64)
 
         err: NDArray[np.int32] = np.zeros(self.num_qubits, dtype=np.int32)
         cnt = 0  # counter for syndrome_mat
@@ -228,24 +235,25 @@ class QssSimulator:
                     self.z_bit_chnl,
                 ),
                 residual_err=residual_err,
+                rng=self.rng,
             )[self.err_idx]  # only first or last vector needed, depending on side (X or Z)
             noiseless_syndrome = (self.H @ err) % 2
 
             # add syndrome error
             if rnd != (self.rounds - 1):
                 if self.analog_tg:
-                    analog_syndrome = get_noisy_analog_syndrome(noiseless_syndrome, self.sigma)
+                    analog_syndrome = get_noisy_analog_syndrome(noiseless_syndrome, self.sigma, rng=self.rng)
                     syndrome = get_binary_from_analog(analog_syndrome)
                 else:
-                    syndrome_error = generate_syndr_err(self.syndr_err_channel)
+                    syndrome_error = generate_syndr_err(self.syndr_err_channel, rng=self.rng)
                     syndrome = (noiseless_syndrome + syndrome_error) % 2
             else:  # last round is perfect
                 syndrome = np.copy(noiseless_syndrome)
-                analog_syndrome = get_noisy_analog_syndrome(noiseless_syndrome, 0.0)  # no noise
+                analog_syndrome = get_signed_from_binary(noiseless_syndrome).astype(np.float64)  # no noise
 
             # fill the corresponding column of the syndrome/analog syndrome matrix
             syndrome_mat[:, cnt] += syndrome
-            if self.analog_tg:
+            if analog_syndr_mat is not None:
                 analog_syndr_mat[:, cnt] += analog_syndrome
 
             cnt += 1  # move to next column of syndrome matrix
@@ -264,7 +272,7 @@ class QssSimulator:
                     self.bp_iterations += int(bp_iters / self.rounds)
                     err = (err + corr) % 2
                     syndrome_mat = move_syndrome(syndrome_mat)
-                    if self.analog_tg:
+                    if analog_syndr_mat is not None:
                         analog_syndr_mat = move_syndrome(analog_syndr_mat, data_type=np.float64)
 
                 else:  # if we are in the last round, decode and stop
@@ -297,7 +305,7 @@ class QssSimulator:
         success_cnt = 0
         for run in range(1, samples + 1):
             success_cnt += self._single_sample()
-            if run % self.save_interval == 1:
+            if run % self.save_interval == 0:
                 self._save_results(success_cnt, run)
                 if _check_convergence(success_cnt, run, self.code_params, self.eb_precision):
                     print("Converged")  # ruff:ignore[print]

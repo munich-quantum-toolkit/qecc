@@ -656,3 +656,10 @@ def test_t_distinct_low_weight_products_without_stabilizers() -> None:
     assert t_distinct(fs, fs.copy(), 2) is True
     high_weight = PureFaultSet.from_fault_array(np.array([[1, 1, 1]], dtype=np.int8))
     assert t_distinct(high_weight, high_weight.copy(), 2) is False
+
+
+def test_coset_leaders_of_empty_fault_set_keep_shape() -> None:
+    """Mapping an empty fault set to coset leaders keeps the shape (0, n)."""
+    fs = PureFaultSet(4)
+    fs.faults_to_coset_leaders(np.array([[1, 1, 0, 0], [0, 0, 1, 1]], dtype=np.int8))
+    assert fs.faults.shape == (0, 4)

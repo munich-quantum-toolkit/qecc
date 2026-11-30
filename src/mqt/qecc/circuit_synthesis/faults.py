@@ -212,8 +212,9 @@ class PureFaultSet:
             msg = f"Generators must be a 2D array with {self.num_qubits} columns."
             raise ValueError(msg)
 
-        self.faults = np.array([coset_leader(fault, generators) for fault in self.faults], dtype=np.int8)
-        self.faults = np.unique(self.faults, axis=0)
+        leaders = [coset_leader(fault, generators) for fault in self.faults]
+        # The reshape keeps the shape (0, num_qubits) for an empty fault set.
+        self.faults = np.unique(np.array(leaders, dtype=np.int8).reshape(-1, self.num_qubits), axis=0)
 
     def filter_by_weight_at_least(self, w: int, stabs: npt.NDArray[np.int8]) -> None:
         """Filter faults by weight with respect to a stabilizer group.
