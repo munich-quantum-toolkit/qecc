@@ -269,6 +269,20 @@ def test_encoding_dependent_generators_fixed_logical() -> None:
     assert encoder.num_inputs() == code.k - 1
 
 
+def test_encoding_partial_logicals_general_path() -> None:
+    """Check that the general path rejects a code that lists fewer logical pairs than k.
+
+    `StabilizerCode` accepts fewer logical pairs than k. Here k = 2 and the code lists one pair.
+    """
+    code = StabilizerCode(["XXII", "ZZII"], x_logicals=["IIXI"], z_logicals=["IIZI"])
+    assert code.k == 2
+
+    with pytest.raises(ValueError, match="needs all 2 pairs of logical operators"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False)
+    with pytest.raises(ValueError, match="Fixed logical qubit indices"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False, fixed_logical_qubits={1: "0"})
+
+
 @pytest.mark.parametrize("code_fixture", ["non_css_5_qubit", "non_css_8_qubit"])
 @pytest.mark.parametrize("optimization_criterion", ["gates", "depth"])
 @pytest.mark.parametrize("enable_early_termination", [True, False])
