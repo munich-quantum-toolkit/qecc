@@ -253,3 +253,20 @@ def test_build_from_qiskit_replaces_previous_graph(simple_graph):
 
     assert num_switches == 0
     assert switch_pos == []
+
+
+def test_idle_bonus_scales_with_temporal_edge_capacity():
+    """Test that the idle bonus does not add switches for a small temporal edge capacity."""
+    qc = QuantumCircuit(2)
+    qc.t(0)
+    for _ in range(4):
+        qc.id(1)
+    qc.cx(0, 1)
+
+    config = CompilerConfig(default_temporal_edge_capacity=0.1)
+    compiler = MinimalCodeSwitchingCompiler({"H", "CX"}, {"T", "CX"}, config=config)
+    compiler.build_from_qiskit(qc, code_bias=True, idle_bonus=True)
+    num_switches, switch_pos, _, _ = compiler.compute_min_cut()
+
+    assert num_switches == 0
+    assert switch_pos == []

@@ -202,6 +202,9 @@ class MinimalCodeSwitchingCompiler:
         Thus, the cut bias edges of two cuts differ in total capacity by at most ``base_unary_capacity``.
         This value is smaller than the capacity of one temporal edge, so the bias selects between cuts
         with the minimal number of switches and does not add switches.
+        This argument assumes the full capacity on each temporal edge. With ``idle_bonus=True``,
+        the idle bonus lowers the capacity of a temporal edge by less than
+        ``default_temporal_edge_capacity / total_edges``.
 
         Parameters
         ----------
@@ -219,14 +222,16 @@ class MinimalCodeSwitchingCompiler:
             self._add_edge_with_capacity(self.source, node_id, capacity=self._bias_capacity, edge_type="bias")
             self._add_edge_with_capacity(self.sink, node_id, capacity=2.0 * self._bias_capacity, edge_type="bias")
 
-    def compute_idle_bonus(self, previous_depth: int, current_depth: int, total_edges: int) -> float:
+    def compute_idle_bonus(
+        self, previous_depth: int, current_depth: int, total_edges: int, base_capacity: float = 1.0
+    ) -> float:
         """Compute a normalized bonus (capacity reduction) for idling qubits.
 
-        Formula: idle_time / (total_edges * (idle_time + 1))
+        Formula: base_capacity * idle_time / (total_edges * (idle_time + 1))
 
-        This creates a 'micro-bias'. It ensures that the bonus is always
-        significantly smaller than the base capacity, acting only as a
-        tie-breaker for the min-cut algorithm rather than forcing a cut.
+        This creates a 'micro-bias'. The bonus is always smaller than
+        ``base_capacity / total_edges``, so it never reduces an edge to zero capacity.
+        It acts only as a tie-breaker for the min-cut algorithm rather than forcing a cut.
 
         Parameters
         ----------
@@ -236,6 +241,8 @@ class MinimalCodeSwitchingCompiler:
             The depth index of the current active gate.
         total_edges : int
             The total count of temporal edges (qubit-operations) in the circuit.
+        base_capacity : float, optional
+            The capacity of the edge that gets the bonus. Default is 1.0.
 
         Returns:
         -------
@@ -250,7 +257,7 @@ class MinimalCodeSwitchingCompiler:
         if total_edges == 0:
             return 0.0
 
-        return idle_length / (total_edges * (idle_length + 1))
+        return base_capacity * idle_length / (total_edges * (idle_length + 1))
 
     def _edge_capacity_with_idle_bonus(
         self, depths: list[int], total_edges: int, base_capacity: float | None = None
@@ -279,8 +286,8 @@ class MinimalCodeSwitchingCompiler:
             return base_capacity
 
         prev_depth, curr_depth = depths[-2], depths[-1]
-        bonus = self.compute_idle_bonus(prev_depth, curr_depth, total_edges)
-        return max(0.0, base_capacity - bonus)
+        bonus = self.compute_idle_bonus(prev_depth, curr_depth, total_edges, base_capacity=base_capacity)
+        return base_capacity - bonus
 
     def build_from_qiskit(
         self,
