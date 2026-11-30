@@ -74,6 +74,13 @@ Verification circuits need to be carefully constructed such that only
 stabilizers of the code are measured and no more measurements are performed than
 necessary. Finding good verification circuits is NP-complete.
 
+The verification makes the preparation fault tolerant for up to $t$ faults. MQT
+QECC uses $t = \lfloor d/2 \rfloor$ for a code with distance $d$, separately for
+$X$ and $Z$ errors. Many works use $t = \lfloor (d-1)/2 \rfloor$ instead. The
+two values are equal for odd $d$. For even $d$, MQT QECC tolerates one more
+fault. To use another $t$, call `set_max_errors` on the state preparation
+circuit before you synthesize the verification circuit.
+
 QECC can automatically generate optimal verification circuits.
 
 ```{code-cell} ipython3
