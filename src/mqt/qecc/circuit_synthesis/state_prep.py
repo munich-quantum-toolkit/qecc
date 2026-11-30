@@ -945,10 +945,11 @@ def _measure_ft_z(qc: QuantumCircuit, z_measurements: npt.NDArray[np.int8], t: i
     for i, m in enumerate(z_measurements):
         stab = np.where(m != 0)[0]
         if flags:
+            # measure_flagged also measures the ancilla.
             measure_flagged(qc, stab, z_anc[i], z_c[i], z_measurement=True, t=t)
         else:
             qc.cx(stab, [z_anc[i]] * len(stab))
-    qc.measure(z_anc, z_c)
+            qc.measure(z_anc[i], z_c[i])
 
 
 def _measure_ft_stabs(
@@ -969,7 +970,7 @@ def _measure_ft_stabs(
 
     else:
         _measure_ft_x(measured_circ, x_measurements, flags=flag_first_layer, t=sp_circ.max_x_errors)
-        _measure_ft_z(measured_circ, z_measurements, t=sp_circ.max_z_errors)
+        _measure_ft_z(measured_circ, z_measurements, flags=True, t=sp_circ.max_z_errors)
 
     return measured_circ
 
@@ -1067,15 +1068,25 @@ def all_verification_stabilizers(
 
 
 def naive_verification_circuit(sp_circ: FaultyStatePrepCircuit, flag_first_layer: bool = True) -> QuantumCircuit:
-    """Naive verification circuit for a state preparation circuit."""
+    """Naive verification circuit for a state preparation circuit.
+
+    The circuit measures every Z stabilizer generator of the prepared state ``max_z_errors`` times and every X
+    stabilizer generator ``max_x_errors`` times.
+
+    Args:
+        sp_circ: The state preparation circuit.
+        flag_first_layer: If True, the measurements of the first layer (the Z stabilizers) are flagged. The
+            measurements of the second layer are always flagged.
+
+    Returns:
+        The state preparation circuit followed by the verification measurements.
+    """
     code = sp_circ.circ.get_code()
 
-    z_measurements = code.Hz
-    x_measurements = code.Hx
     return _measure_ft_stabs(
         sp_circ,
-        z_measurements=z_measurements * sp_circ.max_z_errors,
-        x_measurements=x_measurements * sp_circ.max_x_errors,
+        z_measurements=np.tile(code.Hz, (sp_circ.max_z_errors, 1)),
+        x_measurements=np.tile(code.Hx, (sp_circ.max_x_errors, 1)),
         flag_first_layer=flag_first_layer,
     )
 

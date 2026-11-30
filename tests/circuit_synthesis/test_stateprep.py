@@ -28,6 +28,7 @@ from mqt.qecc.circuit_synthesis import (
     heuristic_prep_circuit,
     heuristic_verification_circuit,
     heuristic_verification_stabilizers,
+    naive_verification_circuit,
     state_prep,
 )
 from mqt.qecc.circuit_synthesis.exact import search
@@ -39,6 +40,8 @@ from .utils import eq_span, in_span
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Callable
+
+    from qiskit import QuantumCircuit
 
     from mqt.qecc.circuit_synthesis import FaultyStatePrepCircuit
 
@@ -685,3 +688,55 @@ def test_prep_circuits_store_code_distances(steane_code: CSSCode) -> None:
     optimal = gate_optimal_prep_circuit(steane_code, max_timeout=5)
     assert optimal is not None
     assert (optimal.x_distance, optimal.z_distance) == (3, 3)
+
+
+def _register_size(circ: QuantumCircuit, name: str) -> int:
+    return sum(reg.size for reg in circ.qregs if reg.name == name)
+
+
+def _qubits_used_after_measurement(circ: QuantumCircuit) -> set[int]:
+    """Return the qubits that an operation uses after their measurement, without a reset in between."""
+    measured: set[int] = set()
+    reused: set[int] = set()
+    for instruction in circ.data:
+        qubits = {circ.find_bit(qubit).index for qubit in instruction.qubits}
+        if instruction.operation.name == "reset":
+            measured -= qubits
+            continue
+        reused |= qubits & measured
+        if instruction.operation.name == "measure":
+            measured |= qubits
+    return reused
+
+
+def test_naive_verification_repeats_each_generator_t_times(color_code_d5_sp: FaultyStatePrepCircuit) -> None:
+    """For a code with t=2, the naive verification measures every stabilizer generator twice."""
+    assert color_code_d5_sp.max_x_errors == 2
+    assert color_code_d5_sp.max_z_errors == 2
+    state_code = color_code_d5_sp.circ.get_code()
+    assert state_code.Hx is not None
+    assert state_code.Hz is not None
+    circ = naive_verification_circuit(color_code_d5_sp, flag_first_layer=False)
+    assert _register_size(circ, "z_anc") == 2 * state_code.Hz.shape[0]
+    assert _register_size(circ, "x_anc") == 2 * state_code.Hx.shape[0]
+
+
+@pytest.mark.parametrize("flag_first_layer", [True, False])
+def test_naive_verification_measures_each_ancilla_once(
+    steane_code_sp: FaultyStatePrepCircuit, flag_first_layer: bool
+) -> None:
+    """Every verification ancilla is measured once and not used after its measurement."""
+    circ = naive_verification_circuit(steane_code_sp, flag_first_layer=flag_first_layer)
+    measured = [circ.find_bit(i.qubits[0]).index for i in circ.data if i.operation.name == "measure"]
+    assert len(measured) == len(set(measured))
+    assert not _qubits_used_after_measurement(circ)
+
+
+@pytest.mark.parametrize("verify_x_first", [True, False])
+def test_second_verification_layer_is_flagged(verify_x_first: bool) -> None:
+    """The second verification layer is flagged, whichever layer comes first."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("tetrahedral"), state="all_plus")
+    circ = heuristic_verification_circuit(sp_circ, verify_x_first=verify_x_first)
+    flags = [reg for reg in circ.qregs if reg.name not in {"q", "x_anc", "z_anc"}]
+    assert flags
+    assert not _qubits_used_after_measurement(circ)
