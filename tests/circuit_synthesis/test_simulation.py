@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import stim
+from qiskit import QuantumCircuit
 
 from mqt.qecc import CSSCode
 from mqt.qecc.circuit_synthesis import (
@@ -26,9 +27,6 @@ from mqt.qecc.circuit_synthesis import (
     naive_verification_circuit,
 )
 from mqt.qecc.circuit_synthesis.noise import CircuitLevelNoiseIdlingParallel
-
-if TYPE_CHECKING:  # pragma: no cover
-    from qiskit import QuantumCircuit
 
 
 def make_uniform_error_model(p: float) -> CircuitLevelNoiseIdlingParallel:
@@ -316,3 +314,94 @@ def test_steane_type_ftsp_one_ancilla(steane_code: CSSCode, non_ft_steane_zero: 
     p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
 
     assert p_l_correction - tol < lower
+
+
+def test_batched_statistics_report_the_sampled_shots(steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit) -> None:
+    """Without at_least_min_errors, 3 batches of 100 shots are 300 shots."""
+    simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
+    batches: list[int] = []
+
+    def sample(_sampler: object, batch: int) -> tuple[int, int]:
+        batches.append(batch)
+        return 0, 0
+
+    _, _, _, num_shots = simulator._batched_logical_error_rate(  # ruff:ignore[private-member-access]
+        None,  # ty: ignore[invalid-argument-type]
+        sample,
+        shots=300,
+        shots_per_batch=100,
+        at_least_min_errors=False,
+    )
+    assert batches == [100, 100, 100]
+    assert num_shots == 300
+
+
+def test_batched_statistics_are_pooled(steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit) -> None:
+    """The logical error rate is the number of logical errors over all accepted shots of all batches."""
+    simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
+    # Batch 1: 1 accepted shot with a logical error. Batch 2: all shots discarded.
+    results = iter([(1, 99), (0, 100)])
+    p_l, r_a, num_errors, _ = simulator._batched_logical_error_rate(  # ruff:ignore[private-member-access]
+        None,  # ty: ignore[invalid-argument-type]
+        lambda _sampler, _batch: next(results),
+        shots=200,
+        shots_per_batch=100,
+        at_least_min_errors=False,
+    )
+    assert num_errors == 1
+    assert r_a == pytest.approx(1 / 200)
+    assert p_l == pytest.approx(1.0 / steane_code.k)
+
+
+def test_max_shots_stops_simulation_without_errors(steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit) -> None:
+    """Without noise, no logical error occurs, so the simulation stops at max_shots."""
+    simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
+    p_l, r_a, num_errors, num_shots = simulator.logical_error_rate(
+        make_uniform_error_model(0), shots=100, shots_per_batch=100, max_shots=1_000
+    )
+    assert (p_l, r_a, num_errors, num_shots) == (0.0, 1.0, 0, 1_000)
+
+
+def test_secondary_gadget_depolarizes_only_its_ancillary_state(
+    steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit
+) -> None:
+    """The depolarizing noise of strength p acts only on the qubits of the gadget."""
+    simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
+    num_circuit_qubits = simulator.circ.num_qubits
+    gadget = simulator._build_noisy_gadget(make_uniform_error_model(0), 0.1)  # ruff:ignore[private-member-access]
+    targets = [
+        target.value
+        for instruction in gadget
+        if isinstance(instruction, stim.CircuitInstruction)
+        and instruction.name == "DEPOLARIZE1"
+        and instruction.gate_args_copy() == [0.1]
+        for target in instruction.targets_copy()
+    ]
+    assert sorted(targets) == list(range(num_circuit_qubits, num_circuit_qubits + steane_code.n))
+
+
+def test_simulator_rejects_circuit_without_every_data_qubit() -> None:
+    """A circuit with fewer unmeasured qubits than the code cannot prepare the code state."""
+    code = CSSCode(np.array([[1, 1, 0, 0]], dtype=np.int8), np.array([[1, 1, 0, 0], [0, 0, 0, 1]], dtype=np.int8), 1)
+    with pytest.raises(ValueError, match="2 unmeasured qubits, but the code has 4 qubits"):
+        VerificationNDFTStatePrepSimulator(stim.Circuit("H 0\nCX 0 1"), code)
+
+
+def test_idle_last_data_qubits() -> None:
+    """Data qubits that no gate acts on stay in the simulation."""
+    code = CSSCode(np.array([[1, 1, 0, 0]], dtype=np.int8), np.array([[1, 1, 0, 0], [0, 0, 0, 1]], dtype=np.int8), 1)
+    qc = QuantumCircuit(4)
+    qc.h(0)
+    qc.cx(0, 1)
+    simulator = VerificationNDFTStatePrepSimulator(qc, code, zero_state=True)
+    p_l, r_a, _, _ = simulator.logical_error_rate(make_uniform_error_model(0), shots=100, at_least_min_errors=False)
+    assert p_l == pytest.approx(0.0)
+    assert r_a == pytest.approx(1.0)
+
+
+def test_lut_covers_every_syndrome_of_dependent_checks() -> None:
+    """With dependent check rows, the table has 2**rank entries and also errors of weight n."""
+    checks = np.array([[1, 0], [0, 1], [1, 1]], dtype=np.int8)
+    lut = LutDecoder._generate_lut(checks)  # ruff:ignore[private-member-access]
+    assert len(lut) == 4
+    assert np.array_equal(lut[np.array([1, 1, 0], dtype=np.int8).tobytes()], [1, 1])
