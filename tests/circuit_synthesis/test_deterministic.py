@@ -18,6 +18,7 @@ import stim
 from mqt.qecc import CSSCode
 from mqt.qecc.circuit_synthesis import (
     CNOTCircuit,
+    DeterministicVerification,
     DeterministicVerificationHelper,
     FaultyStatePrepCircuit,
     heuristic_prep_circuit,
@@ -40,7 +41,6 @@ except ImportError:
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-    from mqt.qecc.circuit_synthesis import DeterministicVerification
 
 # Simulation parameters
 
@@ -326,13 +326,43 @@ def test_use_optimal_verification_false_does_not_run_the_gate_optimal_search(mon
     assert layer_1.stabs
 
 
-@pytest.mark.parametrize(("max_x_errors", "max_z_errors"), [(2, 1), (1, 2), (3, 3)])
-def test_helper_rejects_more_than_one_fault(max_x_errors: int, max_z_errors: int) -> None:
-    """The helper verifies only single faults, so it rejects circuits that must tolerate more."""
+@pytest.mark.parametrize(("max_x_errors", "max_z_errors"), [(3, 1), (1, 3), (3, 3)])
+def test_helper_rejects_codes_with_distance_six_or_more(max_x_errors: int, max_z_errors: int) -> None:
+    """The helper verifies only single faults, so it rejects circuits for codes with distance 6 or more."""
     sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
     sp_circ.set_max_errors(max_x_errors, max_z_errors)
-    with pytest.raises(ValueError, match="at most one"):
+    with pytest.raises(ValueError, match="distance 3 or 4"):
         DeterministicVerificationHelper(sp_circ)
+
+
+def test_helper_accepts_distance_four_code() -> None:
+    """The state preparation of a distance-4 code sets max_x_errors and max_z_errors to 2, which the helper accepts."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Carbon"))
+    assert (sp_circ.max_x_errors, sp_circ.max_z_errors) == (2, 2)
+    DeterministicVerificationHelper(sp_circ)
+
+
+def test_get_solution_uses_constructor_mode_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit mode applies to one call. Later calls without a mode use the constructor value again."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+    helper = DeterministicVerificationHelper(sp_circ, use_optimal_verification=False)
+    helper.get_solution(max_timeout=5, use_optimal_verification=True)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        msg = "gate-optimal search was used"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(state_prep_det, "all_gate_optimal_verification_stabilizers", fail)
+    helper.get_solution(max_timeout=5)
+
+
+def test_hook_propagation_solutions_are_recomputed() -> None:
+    """Each computation of hook propagation solutions drops the solutions of an earlier computation."""
+    helper = DeterministicVerificationHelper(heuristic_prep_circuit(CSSCode.from_code_name("Steane")))
+    sentinel = (DeterministicVerification([], {}), DeterministicVerification([], {}))
+    helper._hook_propagation_solutions.append(sentinel)  # ruff:ignore[private-member-access]
+    helper._compute_hook_propagation_solutions(max_timeout=5)  # ruff:ignore[private-member-access]
+    assert sentinel not in helper._hook_propagation_solutions  # ruff:ignore[private-member-access]
 
 
 @pytest.mark.parametrize(

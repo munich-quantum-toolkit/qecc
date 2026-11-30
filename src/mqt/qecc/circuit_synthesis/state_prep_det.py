@@ -199,20 +199,20 @@ class DeterministicVerificationHelper:
         """Initialize the deterministic verification helper with a given state preparation circuit.
 
         Args:
-            state_prep: The state preparation circuit to compute the deterministic verification for. It must
-                tolerate at most one X fault and one Z fault, as for a CSS code with distance 3 or 4.
+            state_prep: The state preparation circuit to compute the deterministic verification for, for a CSS code
+                with distance 3 or 4. The helper verifies only the fault sets of single faults.
             use_optimal_verification: If True, the optimal verification stabilizers are computed, otherwise heuristic verification stabilizers are used.
             verify_x_first: If True, X-errors are verified first.
 
         Raises:
-            ValueError: If ``state_prep`` must tolerate more than one X or Z fault. The helper verifies only the
-                fault sets of single faults.
+            ValueError: If ``max_x_errors`` or ``max_z_errors`` of ``state_prep`` is larger than 2. The state
+                preparation functions set these values to ``distance // 2``, so the check rejects codes with distance
+                6 or more. A code with distance 5 also gives 2, so the check cannot reject it.
         """
-        if max(state_prep.max_x_errors, state_prep.max_z_errors) > 1:
+        if max(state_prep.max_x_errors, state_prep.max_z_errors) > 2:
             msg = (
-                "DeterministicVerificationHelper supports only state preparation circuits that tolerate at most one "
-                f"X and one Z fault (codes with distance 3 or 4), got max_x_errors={state_prep.max_x_errors} and "
-                f"max_z_errors={state_prep.max_z_errors}."
+                "DeterministicVerificationHelper supports only codes with distance 3 or 4, so max_x_errors and "
+                f"max_z_errors must be at most 2, got {state_prep.max_x_errors} and {state_prep.max_z_errors}."
             )
             raise ValueError(msg)
         self.state_prep = state_prep
@@ -220,6 +220,8 @@ class DeterministicVerificationHelper:
         self.num_qubits = self.code.n
         self.verify_x_first = verify_x_first
         self.use_optimal_verification = use_optimal_verification
+        # The value that get_solution uses when its use_optimal_verification argument is None.
+        self._default_use_optimal_verification = use_optimal_verification
         # Variable to store the deterministic verification stabilizers and corrections for the two layers
         self._layers: list[list[DeterministicVerification]] = [[], []]
         # Variable to store the deterministic verification stabilizers and corrections for the hook propagation solution
@@ -447,6 +449,8 @@ class DeterministicVerificationHelper:
         compute_all_solutions: bool = False,
     ) -> None:
         """Computes the second layer assuming the hook errors are not flagged but propagated."""
+        # Solutions of an earlier call belong to other first-layer stabilizers or another search mode.
+        self._hook_propagation_solutions = []
         if not self._layers[1]:
             return
 
@@ -532,8 +536,9 @@ class DeterministicVerificationHelper:
         """
         if max_ancillas is None:
             max_ancillas = self.code.Hx.shape[0] + self.code.Hz.shape[0]
-        if use_optimal_verification is not None:
-            self.use_optimal_verification = use_optimal_verification
+        self.use_optimal_verification = (
+            self._default_use_optimal_verification if use_optimal_verification is None else use_optimal_verification
+        )
 
         self._compute_non_det_stabs(min_timeout=min_timeout, max_timeout=max_timeout, max_ancillas=max_ancillas)
 
