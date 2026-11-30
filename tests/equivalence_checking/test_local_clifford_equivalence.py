@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import stim
 
 from mqt.qecc import CSSCode, StabilizerCode, are_local_clifford_equivalent, is_local_clifford_equivalent_to_css
 from mqt.qecc.circuit_synthesis import synthesize_encoding_circuit
@@ -326,6 +327,34 @@ def test_lse_positive(
     if expected_witness is not None:
         assert witness == expected_witness
     assert stages == ["low-degree", "lse"]
+
+
+@pytest.mark.parametrize(
+    ("code1", "code2"),
+    [
+        pytest.param(StabilizerCode(["Z"]), StabilizerCode(["Y"]), id="z-to-y"),
+        pytest.param(StabilizerCode(["ZX"]), StabilizerCode(["YZ"]), id="two-qubit-product"),
+        pytest.param(StabilizerCode(["XY"]), StabilizerCode(["YZ"]), id="s-and-hsh"),
+        pytest.param(StabilizerCode(["ZIYX", "ZIII"]), StabilizerCode(["IIYZ", "XIYZ"]), id="graph-isomorphism"),
+    ],
+)
+def test_witness_as_circuit_in_documented_order(code1: StabilizerCode, code2: StabilizerCode) -> None:
+    """Test that the witness, applied as a circuit with the rightmost gate of each entry first, maps code1 to code2."""
+    witness = are_local_clifford_equivalent(code1, code2)
+    assert witness is not None
+
+    circuit = stim.Circuit()
+    for qubit, operation in enumerate(witness):
+        for gate in reversed(operation.replace("I", "")):
+            circuit.append(gate, [qubit])
+    tableau = stim.Tableau(code1.n)
+    tableau.append(circuit.to_tableau(), range(circuit.num_qubits))
+
+    n = code1.n
+    generators = [stim.PauliString.from_numpy(xs=row[:n] == 1, zs=row[n:] == 1) for row in code1.symplectic]
+    mapped = [tableau(generator) for generator in generators]
+    transformed = np.array([np.concatenate(pauli.to_numpy()) for pauli in mapped], dtype=np.int8)
+    assert_same_row_space(transformed, code2.symplectic)
 
 
 def test_lse_positive_larger_codes(stages: list[str]) -> None:

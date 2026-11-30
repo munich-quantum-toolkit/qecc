@@ -658,6 +658,18 @@ def test_compose_circuits_explicit_num_qubits() -> None:
         compose_circuits(stim.Circuit("H 1"), circ, None, 1, 1)
 
 
+def test_compose_circuits_qubit_order() -> None:
+    """Test the documented qubit order: unconnected qubits of circ1, then of circ2, each ascending, then the wiring."""
+    circ1 = stim.Circuit("I 0 1 2 3 4 5 6 7 8")
+    circ2 = stim.Circuit("I 0 1 2 3 4 5")
+    wiring = {4: 0, 3: 1, 2: 2, 1: 3, 0: 4}
+
+    _, mapping1, mapping2 = compose_circuits(circ1, circ2, wiring)
+
+    assert mapping1 == {5: 0, 6: 1, 7: 2, 8: 3, 4: 5, 3: 6, 2: 7, 1: 8, 0: 9}
+    assert mapping2 == {5: 4, 0: 5, 1: 6, 2: 7, 3: 8, 4: 9}
+
+
 @pytest.mark.parametrize(
     ("circuit", "count_swaps", "expected_count"),
     [
