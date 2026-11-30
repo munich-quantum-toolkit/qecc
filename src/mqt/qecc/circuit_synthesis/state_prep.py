@@ -96,13 +96,24 @@ def _undetectable_faults(faults: npt.NDArray[np.int8], stabs: npt.NDArray[np.int
 class FaultyStatePrepCircuit:
     """Represents a state preparation circuit for a CSS code."""
 
-    def __init__(self, circ: CNOTCircuit, max_x_errors: int, max_z_errors: int) -> None:
+    def __init__(
+        self,
+        circ: CNOTCircuit,
+        max_x_errors: int,
+        max_z_errors: int,
+        *,
+        x_distance: int | None = None,
+        z_distance: int | None = None,
+    ) -> None:
         """Initialize a state preparation circuit.
 
         Args:
             circ: The state preparation circuit.
             max_x_errors: Maximum number of independent x errors that can happen in the circuit.
             max_z_errors: Maximum number of independent z errors that can happen in the circuit.
+            x_distance: X distance of the code whose state the circuit prepares, if known. The prepared state alone
+                does not determine the code distance.
+            z_distance: Z distance of the code whose state the circuit prepares, if known.
         """
         if not circ.is_state():
             msg = "Input circuit is not a state!"
@@ -113,6 +124,8 @@ class FaultyStatePrepCircuit:
         self.num_qubits = circ.num_qubits()
         self.max_x_errors = max_x_errors
         self.max_z_errors = max_z_errors
+        self.x_distance = x_distance
+        self.z_distance = z_distance
 
         if self.max_x_errors == 0 and self.max_z_errors == 0:  # pragma: no cover
             warnings.warn(
@@ -313,7 +326,9 @@ def heuristic_prep_circuit(
         config=config,
     )
 
-    return FaultyStatePrepCircuit(circ, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        circ, code.x_distance // 2, code.z_distance // 2, x_distance=code.x_distance, z_distance=code.z_distance
+    )
 
 
 def _optimal_prep_circuit(
@@ -347,7 +362,13 @@ def _optimal_prep_circuit(
     if result.status != SynthesisStatus.SUCCESS:
         return None
     assert isinstance(result.circuit, CNOTCircuit)
-    return FaultyStatePrepCircuit(result.circuit, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        result.circuit,
+        code.x_distance // 2,
+        code.z_distance // 2,
+        x_distance=code.x_distance,
+        z_distance=code.z_distance,
+    )
 
 
 def depth_optimal_prep_circuit(

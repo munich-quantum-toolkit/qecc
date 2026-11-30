@@ -25,7 +25,7 @@ from mqt.qecc.circuit_synthesis import (
     state_prep_det,
 )
 from mqt.qecc.circuit_synthesis.faults import PureFaultSet
-from mqt.qecc.codes import RotatedSurfaceCode
+from mqt.qecc.codes import RotatedSurfaceCode, SquareOctagonColorCode
 
 from .utils import in_span
 
@@ -331,6 +331,21 @@ def test_helper_rejects_codes_with_distance_six_or_more(max_x_errors: int, max_z
     """The helper verifies only single faults, so it rejects circuits for codes with distance 6 or more."""
     sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
     sp_circ.set_max_errors(max_x_errors, max_z_errors)
+    with pytest.raises(ValueError, match="distance 3 or 4"):
+        DeterministicVerificationHelper(sp_circ)
+
+
+@pytest.mark.parametrize("prep", ["prep_function", "explicit_distances"])
+def test_helper_rejects_distance_five_code(prep: str) -> None:
+    """A distance-5 code also gives max_x_errors = max_z_errors = 2, so the helper checks the stored distance."""
+    code = SquareOctagonColorCode(5)
+    if prep == "prep_function":
+        sp_circ = heuristic_prep_circuit(code)
+    else:
+        sp_circ = FaultyStatePrepCircuit(
+            heuristic_prep_circuit(code).circ, 2, 2, x_distance=code.x_distance, z_distance=code.z_distance
+        )
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (5, 5)
     with pytest.raises(ValueError, match="distance 3 or 4"):
         DeterministicVerificationHelper(sp_circ)
 

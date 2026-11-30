@@ -205,10 +205,17 @@ class DeterministicVerificationHelper:
             verify_x_first: If True, X-errors are verified first.
 
         Raises:
-            ValueError: If ``max_x_errors`` or ``max_z_errors`` of ``state_prep`` is larger than 2. The state
-                preparation functions set these values to ``distance // 2``, so the check rejects codes with distance
-                6 or more. A code with distance 5 also gives 2, so the check cannot reject it.
+            ValueError: If the X or Z distance of the code is 5 or more. If ``state_prep`` does not know the code
+                distances, the helper rejects ``max_x_errors`` or ``max_z_errors`` larger than 2 instead. The state
+                preparation functions set these values to ``distance // 2``, which is 2 for distance 4.
         """
+        distances = [d for d in (state_prep.x_distance, state_prep.z_distance) if d is not None]
+        if distances and max(distances) >= 5:
+            msg = (
+                "DeterministicVerificationHelper supports only codes with distance 3 or 4, got X distance "
+                f"{state_prep.x_distance} and Z distance {state_prep.z_distance}."
+            )
+            raise ValueError(msg)
         if max(state_prep.max_x_errors, state_prep.max_z_errors) > 2:
             msg = (
                 "DeterministicVerificationHelper supports only codes with distance 3 or 4, so max_x_errors and "

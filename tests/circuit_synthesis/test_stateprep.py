@@ -676,3 +676,12 @@ def test_heuristic_prep_rejects_invalid_state(css_4_2_2_code: CSSCode, state: st
     """The state must be "all_zero", "all_plus" or k characters "0" and "+"."""
     with pytest.raises(ValueError, match="state must be"):
         heuristic_prep_circuit(css_4_2_2_code, state=state)
+
+
+def test_prep_circuits_store_code_distances(steane_code: CSSCode) -> None:
+    """The state preparation functions store the distances of the code, which the prepared state does not determine."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (3, 3)
+    optimal = gate_optimal_prep_circuit(steane_code, max_timeout=5)
+    assert optimal is not None
+    assert (optimal.x_distance, optimal.z_distance) == (3, 3)
