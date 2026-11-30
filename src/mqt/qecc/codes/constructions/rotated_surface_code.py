@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 class InvalidDistanceError(ValueError):
-    """Custom error for invalid distance in rotated surface code."""
+    """Error for an invalid distance in a code construction."""
 
     def __init__(self, message: str) -> None:
         """Initialize the InvalidDistanceError."""
