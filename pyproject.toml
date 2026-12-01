@@ -243,6 +243,26 @@ PC160 = "We use a mirror of crate-ci/typos"
 PC170 = "We do not use rST files anymore"
 
 
+[tool.check-sdist]
+sdist-only = [ "pyproject.toml.orig" ]
+git-only = [
+  "docs/*",
+  "examples/*",
+  "scripts/*",
+  "tests/*",
+  ".editorconfig",
+  ".git_archival.txt",
+  ".gitattributes",
+  ".gitignore",
+  ".license-tools-config.json",
+  ".readthedocs.yaml",
+  ".rumdl.toml",
+  "AGENTS.md",
+  "sitecustomize.py",
+  "uv.lock",
+]
+
+
 [tool.check-wheel-contents]
 ignore = [ "W002" ]  # Triggers on __init__.py's and duplicate data files
 
