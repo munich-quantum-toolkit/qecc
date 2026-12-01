@@ -15,9 +15,10 @@ mystnb:
 
 This submodule contains routing routines as described in in the papers (1)
 `Lattice Surgery Compilation Beyond the Surface Code`
-([arXiv:2504.10591](https://arxiv.org/pdf/2504.10591)) as well as (2)
+([arXiv:2504.10591](https://arxiv.org/pdf/2504.10591)), (2)
 `Exploiting Movable Logical Qubits for Lattice Surgery Compilation`
-([arXiv:2512.04169](https://arxiv.org/pdf/2512.04169)).
+([arXiv:2512.04169](https://arxiv.org/pdf/2512.04169)), and (3)
+`Leveraging Flexible Auxiliary Qubit Placement for Lattice Surgery Compilation on Color Codes`.
 
 The elementary routing routines for CNOT + T compilation in (1) assume a
 hexagonal routing graph and accessible Z and X operators along each boundary of
@@ -264,3 +265,10 @@ In the first layer one can see that a tree for moving a data qubit was found.
 
 A larger example, with larger absolute improvement, can be found in
 [the notebook mentioned above](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/movable_qubit_router_examples.ipynb).
+
+
+## Using flexible auxiliary qubit placement  (3)
+The flexibility of logical operators in the color codes allows more freedom in auxiliary qubit placement
+compared to the surface codes. By specifying the position of the auxiliary qubit during the CNOT gate, one can further reduce the routed depth. The functions for this `fine-grained` routing is again in BasicRouter. 
+
+## Selected Examples
