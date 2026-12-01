@@ -182,8 +182,10 @@ result.circuit.draw("mpl")
 ## Gate Sets
 
 The synthesis engine supports several Clifford gate sets for non-CSS targets.
-CSS synthesis always uses CNOT-only circuits and ignores the `gate_set`
-parameter.
+CSS synthesis always uses the fixed basis of CNOT and identity gates. For a CSS
+target, MQT QECC only checks the `gate_set` against this basis: other gates
+raise a `ValueError`, and leaving a gate out of the set does not exclude it from
+the circuit.
 
 | Factory function                   | Gates                                  | Notes                                |
 | ---------------------------------- | -------------------------------------- | ------------------------------------ |
@@ -218,6 +220,23 @@ The `TargetKind` enum selects the synthesis problem:
 | `CLIFFORD_ISOMETRY` | Full Clifford encoding isometry | `StabilizerTableau` target + `x_logicals` + `z_logicals` |
 | `CLIFFORD_UNITARY`  | Full $n$-qubit Clifford unitary | `StabilizerTableau` target + `x_logicals` + `z_logicals` |
 | `STABILIZER_STATE`  | Stabilizer state (any)          | `StabilizerTableau` target only                          |
+
+The stabilizer generators or checks of the target may be linearly dependent.
+Before the search, MQT QECC reduces them to independent generators of the same
+group, with the signs of a `StabilizerTableau` target taken into account. For a
+`CLIFFORD_ISOMETRY` or `CLIFFORD_UNITARY` target, the number of independent
+stabilizer generators must be $n - k$. For a `STABILIZER_STATE` target, it must
+be $n$. A `CSS_ISOMETRY` target contains only one check type, so its number of
+independent checks can be smaller. The generators of a `StabilizerTableau`
+target must commute with each other. Generators that do not meet these
+requirements, or that generate $-I$, raise a `ValueError`.
+
+The `allow_qubit_permutation` argument lets the solver permute the qubits in the
+terminal constraint. By default, Clifford synthesis allows the permutation for
+all target kinds except `CLIFFORD_UNITARY`. A `CLIFFORD_UNITARY` target with
+`allow_qubit_permutation=True` gives a circuit that implements the target only
+up to a permutation of the input qubits. The result does not report this
+permutation.
 
 ## Search Configuration
 
@@ -290,12 +309,15 @@ relevant metadata:
 | Attribute        | Type                                      | Description                                             |
 | ---------------- | ----------------------------------------- | ------------------------------------------------------- |
 | `status`         | `SynthesisStatus`                         | `SUCCESS`, `UNSAT`, `TIMEOUT`, or `ERROR`               |
-| `circuit`        | `CliffordIsometry \| CNOTCircuit \| None` | Synthesized circuit, or `None` if failed                |
+| `circuit`        | `CliffordIsometry \| CNOTCircuit \| None` | Synthesized circuit, or `None` if none was found        |
 | `gate_count`     | `int \| None`                             | Total non-identity non-Pauli gate count                 |
 | `depth`          | `int \| None`                             | Two-qubit-gate depth                                    |
 | `proven_optimal` | `bool`                                    | `True` when all smaller bounds were proven UNSAT        |
 | `verified`       | `bool`                                    | `True` when the circuit was verified against the target |
 | `message`        | `str`                                     | Human-readable status message                           |
+
+With `verify=True` (the default), a circuit that fails verification gives the
+status `ERROR`. The result keeps the circuit for inspection.
 
 ```{code-cell} ipython3
 result = synthesize_isometry_exact(
@@ -394,6 +416,12 @@ reloaded = CliffordIsometry.from_stim_circuit(stim_circ)
 
 print(f"Reloaded: depth={reloaded.depth()}, TQ gates={reloaded.num_two_qubit_gates()}")
 reloaded.draw("mpl")
+```
+
+```{note}
+A `stim.Circuit` is only as wide as the highest qubit index it mentions, so a
+trailing qubit that no gate touches is not part of the serialized circuit. Pass
+the number of qubits as `from_stim_circuit(circ, n=...)` to keep such a qubit.
 ```
 
 CSS circuits (returned as `CNOTCircuit`) use the same interface:

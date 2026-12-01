@@ -186,7 +186,7 @@ def robust_cover_from_failures(
     for k in range(1, t_max):
         light[k] = np.unique(
             np.array(
-                [np.bitwise_xor.reduce(cols[list(c)]) for c in itertools.combinations(range(n), k)],  # ty: ignore[no-matching-overload]  (numpy stub gap)
+                [np.bitwise_xor.reduce(cols[list(c)]) for c in itertools.combinations(range(n), k)],
                 dtype=np.int64,
             )
         )

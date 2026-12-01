@@ -17,6 +17,7 @@ import z3
 from .gate_operations import (
     CNOTGate,
     IdentityGate,
+    check_css_gate_set,
     get_standard_clifford_gate_set,
     get_standard_css_gate_set,
 )
@@ -337,21 +338,26 @@ def encode_css_depth(
     (Z propagates tgt→ctrl), so the pivot columns of the reduced matrix
     are the qubits initialized in |0⟩.
 
-    Uses the provided gate set to dynamically support registered CSS gates.
-    Defaults to {CX, ID} if no gate set is provided.
+    The encoding always uses the fixed basis of CNOT and identity gates. It does not choose gates
+    from ``gate_set``.
 
     Args:
         target: Target CSS matrix [L; H] (X-type or Z-type).
         k: Number of logical qubits.
         m_x: Number of stabilizer rows (rank of the stabilizer block).
         max_depth: Maximum circuit depth.
-        gate_set: Optional custom gate set. If None, uses standard {CX, ID}.
+        gate_set: Optional gate set, checked against the basis of CNOT and identity gates. Leaving a
+            gate out of the set does not exclude it. If None, uses the standard set {CX, ID}.
 
     Returns:
         Tuple of (solver, cx_vars, id_vars).
+
+    Raises:
+        ValueError: If ``gate_set`` contains a gate other than a CNOT or identity gate.
     """
     if gate_set is None:
         gate_set = get_standard_css_gate_set()
+    check_css_gate_set(gate_set)
 
     n = target.num_qubits()
     num_rows = target.num_rows()

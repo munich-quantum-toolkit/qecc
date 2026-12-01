@@ -49,8 +49,8 @@ def logical_error_rate(
         noise: Another noise model instead of the default.
         shots: Shots per batch, at most 100000.
         min_errors: Sampling continues batch by batch until this many logical errors are seen.
-        max_shots: Sampling stops at the first batch (up to 100000 shots) that reaches this many shots, even with
-            fewer than ``min_errors`` logical errors. None: no limit, which never ends if no logical error occurs.
+        max_shots: Sampling stops before a batch that would exceed this many shots, even with fewer than
+            ``min_errors`` logical errors. None: no limit, which never ends if no logical error occurs.
 
     Returns:
         Logical error rate per logical qubit, acceptance rate, number of logical errors, number of shots.

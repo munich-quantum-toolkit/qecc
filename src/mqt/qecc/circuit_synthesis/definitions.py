@@ -56,5 +56,6 @@ STIM_TQGS = {
     "ZCY",
     "ZCZ",
 }
+# Single-qubit measurements. Pauli product measurements (MPP) are not supported.
 STIM_MEASUREMENTS = {"M", "MX", "MY", "MZ", "MR", "MRX", "MRY", "MRZ"}
 STIM_RESETS = {"R", "RX", "RY", "RZ"}

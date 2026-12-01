@@ -23,6 +23,8 @@ import stim
 from qiskit import ClassicalRegister, QuantumCircuit
 from tqdm import tqdm
 
+from mqt.qecc import mod2
+
 from .circuit_utils import measured_qubits, qiskit_to_stim_circuit, relabel_qubits, unmeasured_qubits
 from .circuits import CNOTCircuit
 from .noise import CircuitLevelNoiseIdlingParallel
@@ -57,6 +59,10 @@ class NoisyNDFTStatePrepSimulator(ABC):
             code: The code to simulate.
             zero_state: Whether the zero state is prepared or nor.
             decoder: The decoder to use.
+
+        Raises:
+            ValueError: If the number of unmeasured qubits of the circuit, which are the data qubits, is not the
+                number of qubits of the code.
         """
         if isinstance(state_prep_circ, QuantumCircuit):
             self.circ = qiskit_to_stim_circuit(state_prep_circ)
@@ -74,6 +80,12 @@ class NoisyNDFTStatePrepSimulator(ABC):
         else:
             self.decoder = decoder
         self.data_qubits = sorted(unmeasured_qubits(self.circ))
+        if len(self.data_qubits) != code.n:
+            msg = (
+                f"The circuit has {len(self.data_qubits)} unmeasured qubits, but the code has {code.n} qubits. "
+                "Every data qubit must be in the circuit, also a qubit that no gate acts on."
+            )
+            raise ValueError(msg)
         self.data_measurements = list(range(self.circ.num_measurements, self.circ.num_measurements + code.n))
 
     def _build_noisy_circuit(self, noise: NoiseModel) -> stim.Circuit:
@@ -102,7 +114,8 @@ class NoisyNDFTStatePrepSimulator(ABC):
 
         anc_qubits = list(range(noisy_circ.num_qubits, noisy_circ.num_qubits + anc.num_qubits))
         anc = relabel_qubits(anc, noisy_circ.num_qubits)
-        anc.append_operation("DEPOLARIZE1", range(anc.num_qubits), p)
+        # Only the ancillary state of the gadget gets the depolarizing noise, not the circuit under test.
+        anc.append_operation("DEPOLARIZE1", anc_qubits, p)
         noisy_circ += anc
 
         ctrls = self.data_qubits if self.zero_state else anc_qubits
@@ -125,37 +138,51 @@ class NoisyNDFTStatePrepSimulator(ABC):
         shots_per_batch: int = 100000,
         at_least_min_errors: bool = True,
         min_errors: int = 500,
-        max_shots: int | None = None,
+        max_shots: int | None = 10_000_000,
     ) -> tuple[float, float, int, int]:
+        """Sample batches and return the pooled statistics.
+
+        The method samples at least ``shots`` shots. With ``at_least_min_errors``, it continues until it finds
+        ``min_errors`` logical errors. It stops before a batch that would exceed ``max_shots`` shots.
+
+        Returns:
+            The logical error rate per logical qubit (logical errors over accepted shots, divided by k), the
+            acceptance rate (accepted shots over all shots), the number of logical errors and the number of shots.
+
+        Raises:
+            ValueError: If ``max_shots`` is less than 1.
+        """
+        if max_shots is not None and max_shots < 1:
+            msg = f"max_shots must be at least 1 or None, got {max_shots}."
+            raise ValueError(msg)
         batch = min(shots_per_batch, shots)
-        p_l = 0.0
-        r_a = 0.0
+        if max_shots is not None:
+            batch = min(batch, max_shots)
+        total_batches = int(np.ceil(shots / batch))
 
         num_logical_errors = 0
-
-        i = 1
-        total_batches = int(np.ceil(shots / batch))
-        while (i <= total_batches or at_least_min_errors) and (max_shots is None or (i - 1) * batch < max_shots):
+        num_accepted = 0
+        num_shots = 0
+        num_batches = 0
+        while num_batches < total_batches or at_least_min_errors:
+            if max_shots is not None and num_shots + batch > max_shots:
+                logger.warning(f"Stopped after {num_shots} shots with {num_logical_errors} logical errors.")
+                break
             num_logical_errors_batch, discarded_batch = processing_fun(sampler, batch)
-
+            num_batches += 1
             logger.info(
-                f"Batch {i}: {num_logical_errors_batch} logical errors and {discarded_batch} discarded shots. {batch - discarded_batch} shots used.",
+                f"Batch {num_batches}: {num_logical_errors_batch} logical errors and {discarded_batch} discarded shots. {batch - discarded_batch} shots used.",
             )
-            p_l_batch = num_logical_errors_batch / (batch - discarded_batch) if discarded_batch != batch else 0.0
-            p_l = ((i - 1) * p_l + p_l_batch) / i
-
-            r_a_batch = 1 - discarded_batch / batch
-
-            # Update statistics
             num_logical_errors += num_logical_errors_batch
-            r_a = ((i - 1) * r_a + r_a_batch) / i
+            num_accepted += batch - discarded_batch
+            num_shots += batch
 
             if at_least_min_errors and num_logical_errors >= min_errors:
-                i += 1
                 break
-            i += 1
 
-        return p_l / self.code.k, r_a, num_logical_errors, (i - 1) * batch
+        p_l = num_logical_errors / num_accepted if num_accepted else 0.0
+        r_a = num_accepted / num_shots if num_shots else 0.0
+        return p_l / self.code.k, r_a, num_logical_errors, num_shots
 
     def logical_error_rate(
         self,
@@ -164,7 +191,7 @@ class NoisyNDFTStatePrepSimulator(ABC):
         shots_per_batch: int = 100000,
         at_least_min_errors: bool = True,
         min_errors: int = 500,
-        max_shots: int | None = None,
+        max_shots: int | None = 10_000_000,
     ) -> tuple[float, float, int, int]:
         """Estimate the logical error rate of the code.
 
@@ -174,11 +201,8 @@ class NoisyNDFTStatePrepSimulator(ABC):
             shots_per_batch: The number of shots per batch.
             at_least_min_errors: Whether to continue simulating until at least min_errors are found.
             min_errors: The minimum number of errors to find before stopping.
-            max_shots: Stop after this many shots even if fewer than ``min_errors`` errors were found.
-
-        Returns:
-            The logical error rate per logical qubit, the acceptance rate, the number of logical errors and the number
-            of shots.
+            max_shots: The maximum number of shots. The simulation stops before a batch that would exceed it, also
+                if it has found fewer than ``min_errors`` logical errors. None means no limit.
         """
         noisy_circ = self._build_noisy_circuit(noise)
         sampler = noisy_circ.compile_sampler()
@@ -194,21 +218,26 @@ class NoisyNDFTStatePrepSimulator(ABC):
         shots_per_batch: int = 100000,
         at_least_min_errors: bool = True,
         min_errors: int = 500,
+        max_shots: int | None = 10_000_000,
     ) -> tuple[float, float, int, int]:
         """Estimate the secondary logical error rate of the code.
 
         For a zero (plus) state, we cannot directly estimate whether the circuit is strictly fault-tolerant with respect to Z (X) errors because a logical error of that kind cannot happen.
         This method is used to estimate the logical error rate for a zero (plus) state using a secondary error gadget.
         The prepared qubit is used as the ancilla in Steane-type QEC of an ancillary state prepared in the opposite basis (for a zero state, the plus state is used and vice-versa).
-        The prepared qubit is assumed to be subject to uniform depolarizing noise of strength p.
+        The ancillary state of the gadget is prepared without noise and then gets uniform depolarizing noise of
+        strength p on each of its qubits. The circuit under test gets only the noise of ``noise``.
 
         Args:
-            noise: The noise model to apply.
-            p: Noise to apply to the gadget.
+            noise: The noise model to apply to the circuit under test. The gadget CNOTs and measurements are
+                noiseless.
+            p: Strength of the depolarizing noise on the ancillary state of the gadget.
             shots: The number of shots to use.
             shots_per_batch: The number of shots per batch.
             at_least_min_errors: Whether to continue simulating until at least min_errors are found.
             min_errors: The minimum number of errors to find before stopping.
+            max_shots: The maximum number of shots. The simulation stops before a batch that would exceed it, also
+                if it has found fewer than ``min_errors`` logical errors. None means no limit.
 
         Returns:
             The logical error rate and the acceptance rate of the protocol.
@@ -216,7 +245,7 @@ class NoisyNDFTStatePrepSimulator(ABC):
         noisy_circ = self._build_noisy_gadget(noise, p)
         sampler = noisy_circ.compile_sampler()
         return self._batched_logical_error_rate(
-            sampler, self._simulate_secondary_batch, shots, shots_per_batch, at_least_min_errors, min_errors
+            sampler, self._simulate_secondary_batch, shots, shots_per_batch, at_least_min_errors, min_errors, max_shots
         )
 
     @abstractmethod
@@ -654,7 +683,7 @@ class LutDecoder:
 
         assert self.code.Hz is not None, "The code does not have a Z stabilizer matrix."
         self.x_lut = LutDecoder._generate_lut(self.code.Hz)
-        if self.code.is_self_dual():
+        if self._same_check_matrices():
             self.z_lut = self.x_lut
 
     def generate_z_lut(self) -> None:
@@ -664,8 +693,16 @@ class LutDecoder:
 
         assert self.code.Hx is not None, "The code does not have an X stabilizer matrix."
         self.z_lut = LutDecoder._generate_lut(self.code.Hx)
-        if self.code.is_self_dual():
-            self.z_lut = self.x_lut
+        if self._same_check_matrices():
+            self.x_lut = self.z_lut
+
+    def _same_check_matrices(self) -> bool:
+        """Check if the X and Z check matrices are equal row by row.
+
+        Only then do X and Z syndromes have the same meaning, so that both lookup tables can be the same.
+        A self-dual code with different row orders or redundant rows needs two tables.
+        """
+        return np.array_equal(self.code.Hx, self.code.Hz)
 
     @staticmethod
     def _generate_lut(
@@ -688,8 +725,10 @@ class LutDecoder:
         n_qubits = checks.shape[1]
         global_lut: dict[bytes, npt.NDArray[np.int8]] = {}
 
+        # Dependent check rows reduce the number of syndromes to 2**rank.
+        num_syndromes = 2 ** mod2.rank(checks)
         # Process weights in increasing order so that lower-weight errors take precedence.
-        for weight in range(n_qubits):
+        for weight in range(n_qubits + 1):
             total_combinations = math.comb(n_qubits, weight)
             if total_combinations == 0:
                 continue
@@ -725,7 +764,7 @@ class LutDecoder:
 
             _merge_into(global_lut, weight_dict)
 
-            if len(global_lut) == 2 ** checks.shape[0]:
+            if len(global_lut) == num_syndromes:
                 break
 
         return global_lut

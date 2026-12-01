@@ -48,7 +48,7 @@ def _pair(state: CSSState, kind: str) -> np.ndarray:
     rows = gf2_row_basis(state.sz if kind == "Z" else state.sx)
     els = {}
     for m in range(1, 1 << rows.shape[0]):
-        v = np.bitwise_xor.reduce(rows[[i for i in range(rows.shape[0]) if m >> i & 1]], axis=0)  # ty: ignore[no-matching-overload]  (numpy stub gap)
+        v = np.bitwise_xor.reduce(rows[[i for i in range(rows.shape[0]) if m >> i & 1]], axis=0)
         if v.sum() == 4:
             els[v.tobytes()] = v
     vs = list(els.values())

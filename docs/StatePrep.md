@@ -74,6 +74,16 @@ Verification circuits need to be carefully constructed such that only
 stabilizers of the code are measured and no more measurements are performed than
 necessary. Finding good verification circuits is NP-complete.
 
+The verification makes the preparation fault tolerant for up to $t$ faults: if
+$s \le t$ faults occur and the verification accepts the state, the remaining
+error has weight at most $s$, up to stabilizers. MQT QECC uses
+$t = \lfloor d/2 \rfloor$, with the $X$ distance for $X$ errors and the $Z$
+distance for $Z$ errors. Many works use $t = \lfloor (d-1)/2 \rfloor$, the
+number of errors that a code with distance $d$ corrects. The two values differ
+only for even $d$. To use another $t$, call `set_max_errors` on the state
+preparation circuit before you synthesize the verification circuit. The
+deterministic verification below always considers a single fault.
+
 QECC can automatically generate optimal verification circuits.
 
 ```{code-cell} ipython3
@@ -337,10 +347,10 @@ identify the dangerous error and correct it. If this this is done for every
 possible (single) error, we refer to the state preparation as deterministic
 [^3].
 
-For small codes ($d < 5$ i.e., we need to consider only a single error) this
-problem is still tractable and can be solved in an optimal way using
-satisfiability solvers. QECC can automatically generate deterministic state
-preparation circuits for such codes.
+For small codes ($d < 5$), the deterministic verification considers only a
+single fault. This problem is still tractable and can be solved in an optimal
+way using satisfiability solvers. QECC can automatically generate deterministic
+state preparation circuits for such codes.
 
 [^3]: <https://arxiv.org/abs/2301.10017>
 
@@ -432,7 +442,7 @@ Qsample callbacks can be used to e.g. directly plot the logical error rates.
 
 from qsample import callbacks, noise
 
-from mqt.qecc.circuit_synthesis import NoisyDFTStatePrepSimulator
+from mqt.qecc.circuit_synthesis.simulation_det import NoisyDFTStatePrepSimulator
 
 error_model = noise.E1_1  # depolarizing error model
 err_params = {"q": [1e-4, 5e-4, 1e-3, 5e-3, 1e-2, 5e-2, 1e-1, 5e-1]}

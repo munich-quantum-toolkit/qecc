@@ -30,16 +30,18 @@ if TYPE_CHECKING:
 
 
 def cat_state_balanced_tree(w: int) -> stim.Circuit:
-    """Build preparation circuit as perfect, balanced binary tree. Only works if w is a power of two.
+    """Build a cat-state preparation circuit as a perfect, balanced binary tree of CNOTs.
 
-    Circuit will be built over qubits start_idx, ..., start_idx+w
+    The circuit acts on the qubits 0, ..., w-1 and has no noise.
+
     Args:
-        w: number of qubits of the cat state, assumed to be a power of two
-        p: noise parameter
-        start_idx: lowest index of qubit appearing in the circuit.
+        w: Number of qubits of the cat state. It must be a power of two.
 
     Returns:
-        noisy stim circuit preparing the cat state.
+        Stim circuit that prepares the cat state.
+
+    Raises:
+        ValueError: If ``w`` is not a positive power of two.
     """
     if (w & (w - 1)) != 0 or w == 0:
         msg = "w must be a power of two."
@@ -61,17 +63,22 @@ def cat_state_balanced_tree(w: int) -> stim.Circuit:
 
 
 def cat_state_line(w: int) -> stim.Circuit:
-    """Build preparation circuit only using cnots along a line.
+    """Build a cat-state preparation circuit in which qubit 0 is the control of every CNOT.
 
-    Circuit will be built over qubits start_idx, ..., start_idx+w
+    The circuit acts on the qubits 0, ..., w-1 and has no noise.
+
     Args:
-        w: number of qubits of the cat state
-        p: noise parameter
-        start_idx: lowest index of qubit appearing in the circuit.
+        w: Number of qubits of the cat state. It must be at least 1.
 
     Returns:
-        noisy stim circuit preparing the cat state
+        Stim circuit that prepares the cat state.
+
+    Raises:
+        ValueError: If ``w`` is less than 1.
     """
+    if w < 1:
+        msg = "w must be >= 1"
+        raise ValueError(msg)
     circ = stim.Circuit()
     circ.append("H", [0])
     for i in reversed(range(1, w)):
@@ -81,6 +88,12 @@ def cat_state_line(w: int) -> stim.Circuit:
 
 class CatStatePreparationExperiment:
     """Cat-state prep with post-selection, allowing ancilla size w2 ≤ data size w1.
+
+    Both preparation circuits must be free of measurements and act on exactly as many qubits as their cat state
+    has, for example the circuits of `cat_state_line`, `cat_state_balanced_tree` and
+    `cat_state_pruned_balanced_circuit`. The experiment takes the cat-state sizes from the qubit counts and assumes
+    that the ancilla measurements are the only measurements before the data measurements. Circuits with extra
+    ancillas or measurements, such as the circuits of `recursive_fuse_cat_state`, give wrong results.
 
     Layout:
       data:    0 .. w1-1
@@ -100,8 +113,8 @@ class CatStatePreparationExperiment:
         """Initialize the cat state experiment.
 
         Args:
-            circ1: data-prep circuit, size w1
-            circ2: ancilla-prep circuit, size w2 (can be < w1)
+            circ1: data-prep circuit, size w1. It must have no measurements and no extra qubits.
+            circ2: ancilla-prep circuit, size w2 (can be < w1). It must have no measurements and no extra qubits.
             permutation: perm over 0..w2-1 (ancilla targets)
             controls: length-w2 list of data controls (subset of 0..w1-1)
         """
@@ -145,6 +158,8 @@ class CatStatePreparationExperiment:
         self, p: float, n_samples: int = 1024, batch_size: int | None = None
     ) -> tuple[float, float, npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Run with circuit-level noise, post-select on ancilla ∈ {0^w2, 1^w2}, and histogram the symmetric error weight on data.
+
+        The error rates are conditioned on acceptance: they are fractions of the accepted shots.
 
         Returns:
             acceptance_rate, acceptance_rate_error,
@@ -338,9 +353,13 @@ def cat_state_pruned_balanced_circuit(w: int) -> stim.Circuit:
     If w is not a power of two, CNOTs are pruned from the full balanced tree until the circuit acts on w qubits.
 
     Args:
-            w: number of qubits of the cat state
+        w: Number of qubits of the cat state. It must be at least 1.
+
     Returns:
-            stim circuit preparing the cat state
+        Stim circuit that prepares the cat state.
+
+    Raises:
+        ValueError: If ``w`` is less than 1.
     """
     if w <= 0:
         msg = "w must be >= 1"
@@ -429,7 +448,20 @@ def _ft_w_4_cat_state() -> tuple[stim.Circuit, list[tuple[list[int], list[int]]]
 
 
 def recursive_fuse_cat_state(w: int, t: int) -> tuple[stim.Circuit, list[tuple[list[int], list[int]]]]:
-    """Construct t-FT cat state prep circuit from arXiv:2506.17181."""
+    """Construct t-FT cat state prep circuit from arXiv:2506.17181.
+
+    Each fusion of two blocks measures ``min(t + 1, w1, w2)`` ZZ checks between them and accepts only if all
+    corrected outcomes agree. With ``t + 1`` checks, ``t`` faults cannot make all outcomes agree on the wrong
+    value. With fewer checks, a wrong flip needs a fault on every check and flips the smaller block, so the residual
+    error weight is at most the number of faults.
+
+    Args:
+        w: Number of qubits of the cat state.
+        t: Number of faults to tolerate.
+
+    Returns:
+        The circuit and, for each fusion step, the ancillas of its checks and the data qubits that the step flips.
+    """
 
     def _recurse(w1: int, w2: int) -> tuple[stim.Circuit, list[tuple[list[int], list[int]]]]:
         if w <= 0:
@@ -484,8 +516,8 @@ def recursive_fuse_cat_state(w: int, t: int) -> tuple[stim.Circuit, list[tuple[l
             if i < len(measurements_2):
                 measurements.append(measurements_2[i])
 
-        # add further measurements
-        n_meas = min(t, w1, w2)
+        # add further measurements: t + 1 checks, so that t faults cannot cause a wrong flip
+        n_meas = min(t + 1, w1, w2)
         # measure ZZ operator between n_meas pairs of data qubits
         new_measurements = []
         for i in range(n_meas):
@@ -615,7 +647,8 @@ def simulate_recursive_cat_construction(
         A tuple containing
         - Acceptance rate
         - Estimated error bars of the acceptance rate
-        - A list of error rates of length w/2. The i-th entry is the fraction of shots with a residual error of weight i on the data.
+        - A list of error rates of length w/2 + 1. The i-th entry is the fraction of the accepted shots with a
+          residual error of weight i on the data, as in `CatStatePreparationExperiment.sample_cat_state`.
         - A list of error bars for the residual errors
     """
     circ_base, measurements = recursive_fuse_cat_state(w, t)
@@ -725,8 +758,8 @@ def simulate_recursive_cat_construction(
     acceptance_rate = total_accepted / max(total_samples, 1)
     acceptance_rate_error = np.sqrt(acceptance_rate * max(1 - acceptance_rate, 0) / max(total_samples, 1))
 
-    error_rates = hist_total / max(total_samples, 1)
-    error_rates_error = np.sqrt(error_rates * np.maximum(1 - error_rates, 0) / max(total_samples, 1))
+    error_rates = hist_total / max(total_accepted, 1)
+    error_rates_error = np.sqrt(error_rates * np.maximum(1 - error_rates, 0) / max(total_accepted, 1))
 
     return acceptance_rate, acceptance_rate_error, error_rates, error_rates_error
 
@@ -1071,66 +1104,54 @@ def construct_bad_error_sets(
 ) -> tuple[dict[int, set[int]], list[int]]:
     r"""Construct sets of "bad" ancilla errors that can cause FT violations for given controls.
 
-      For each possible propagated error, we store the set of ancilla errors that can cancel it out.
+    For each projected data error ``b``, ``bad_errors[b]`` holds every ancilla error ``m`` for which the permuted
+    projection ``permute_error(b, perm, w2) == m`` is an FT violation. This is the case if ``m`` or its complement
+    is an ancilla error from at most ``t - h1`` faults, where ``h1`` faults cause a data error with projection
+    ``b`` and with a symmetric weight larger than the number of faults. A permutation is FT if and only if no
+    projected error ``b`` in ``err_list`` maps to an element of ``bad_errors[b]``, as `check_ft_partial_cnot`
+    checks.
+
+    Args:
+        gens1: fault set generators of data cat state
+        w1: number of qubits of data cat state
+        gens2: fault set generators of ancilla cat state
+        w2: number of qubits of ancilla cat state
+        t: fault distance
+        controls: list of integers denoting qubits acting as controls in the data cat state
 
     Returns:
-      bad_errors: set of errors that can cause violations, indexed by projected error e
-      err_list: list of possible errors
+      bad_errors: set of errors that can cause violations, indexed by projected error b
+      err_list: list of projected errors b that have bad ancilla errors
     """
     assert len(controls) == w2
 
-    ancilla_faults = _degree_sets_exact(gens2, t)
-    cumulative_ancilla_faults = _cumulative_union_sets(ancilla_faults)
+    data_faults = _degree_sets_exact(gens1, t)
+    cumulative_ancilla_faults = _cumulative_union_sets(_degree_sets_exact(gens2, t))
+    all_ones = (1 << w2) - 1
 
-    proj_gens1: list[tuple[int, int]] = []
-    for err in gens1:
-        p = propagate_error_transversal(err, controls)
-        proj_gens1.append((err, p))
-
-    # For each h, a dict b -> highest weight error
-    # h=0: only b=0 from error 0
-    error_representatives: list[dict[int, int]] = [{} for _ in range(t + 1)]
-    error_representatives[0][0] = 0
-
-    def symmetric_weight(mask: int) -> int:
-        w = mask.bit_count()
-        return min(w, w1 - w)
-
-    for full_err, projected_err in proj_gens1:
-        # update h descending to avoid reusing the same gen twice
-        for h in range(t, 0, -1):
-            prev = error_representatives[h - 1]
-            cur = error_representatives[h]
-            if not prev:
-                continue
-            # combine with every possible error
-            for b0, m0 in prev.items():
-                b1 = b0 ^ projected_err
-                m1 = m0 ^ full_err
-                # keep the representative with larger symmetric weight
-                if b1 not in cur or symmetric_weight(m1) > symmetric_weight(cur[b1]):
-                    cur[b1] = m1
-
-    # Build forbidden_by_b using max symmetric weight per (b,h)
-    bad_errors: dict[int, set[int]] = defaultdict(set)
-    err_seen: set[int] = set()
-
+    # For each projected data error b, the largest number of ancilla faults that, with a data error of projection b,
+    # can cause a violation.
+    max_ancilla_faults: dict[int, int] = {}
     for h1 in range(1, t + 1):
-        table = error_representatives[h1]
-        if not table:
-            continue
-        for b, rep_m in table.items():
-            symmetric_weight(rep_m)
-            max_remaining_weight = min(t - h1, symmetric_weight(rep_m) - h1 - 1)
-            if max_remaining_weight < 0:
+        for err in data_faults[h1]:
+            weight = err.bit_count()
+            max_h2 = min(t - h1, min(weight, w1 - weight) - h1 - 1)
+            if max_h2 < 0:
                 continue
-            err_seen.add(b)
-            # all ancilla errors caused by <= max_remaining_weight faults are potential conflicts
-            bad_ancilla_errors = cumulative_ancilla_faults[max_remaining_weight]
-            # filter those that do not have the same number of non-zero bits as b
-            bad_errors[b].update(m for m in bad_ancilla_errors if m.bit_count() == b.bit_count())
+            b = propagate_error_transversal(err, controls)
+            max_ancilla_faults[b] = max(max_ancilla_faults.get(b, -1), max_h2)
 
-    return bad_errors, list(err_seen)
+    bad_errors: dict[int, set[int]] = defaultdict(set)
+    for b, max_h2 in max_ancilla_faults.items():
+        # A permutation keeps the weight of b, so only ancilla errors of the same weight can match.
+        weight = b.bit_count()
+        for m in cumulative_ancilla_faults[max_h2]:
+            if m.bit_count() == weight:
+                bad_errors[b].add(m)
+            if w2 - m.bit_count() == weight:
+                bad_errors[b].add(m ^ all_ones)
+
+    return bad_errors, list(max_ancilla_faults)
 
 
 def _support_bits(bitstring: int) -> list[int]:

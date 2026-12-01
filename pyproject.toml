@@ -17,7 +17,7 @@ readme = "README.md"
 keywords = [ "error-correction", "MaxSAT", "MQT", "QLDPC", "quantum-computing" ]
 license = "MIT"
 license-files = [ "LICENSE" ]
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Information Technology",
@@ -107,7 +107,6 @@ Discussions = "https://github.com/munich-quantum-toolkit/qecc/discussions"
 
 [project.scripts]
 "mqt.qecc.cc-decoder" = "mqt.qecc.cc_decoder.cli:cli"
-"mqt.qecc.cc-decoder-plot" = "mqt.qecc.cc_decoder.plots:main"
 
 
 [dependency-groups]
