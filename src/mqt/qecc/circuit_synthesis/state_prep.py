@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import warnings
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import z3
@@ -42,16 +42,78 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..codes.core.css_code import CSSCode
 
 
+VerificationFailureReason = Literal["undetectable", "budget", "timeout"]
+
+_FAILURE_EXPLANATIONS: dict[VerificationFailureReason, str] = {
+    "undetectable": (
+        "at least one fault commutes with every stabilizer generator available for verification, "
+        "so no verification stabilizers exist"
+    ),
+    "budget": "no verification stabilizers exist within the given numbers of ancillas and CNOTs",
+    "timeout": (
+        "the search exceeded its time limit before reaching a conclusion; "
+        "increasing max_timeout or max_ancillas may help"
+    ),
+}
+
+
+class VerificationStabilizersNotFoundError(ValueError):
+    """Raised when no verification stabilizers could be found for a non-empty fault set.
+
+    This is deliberately distinct from a fault set that needs no verification at all. If a fault set is
+    empty the corresponding verification layer is simply empty and no error is raised, because the
+    state preparation circuit is already fault tolerant with respect to that fault set.
+
+    Attributes:
+        reason: Why the search was unsuccessful. See `VerificationFailureReason`.
+        num_errors: The number of simultaneous faults the unsuccessful layer was verifying.
+    """
+
+    def __init__(self, reason: VerificationFailureReason, num_errors: int) -> None:
+        """Initialize the error.
+
+        Args:
+            reason: Why the search was unsuccessful.
+            num_errors: The number of simultaneous faults the unsuccessful layer was verifying.
+        """
+        self.reason = reason
+        self.num_errors = num_errors
+        super().__init__(
+            f"No verification stabilizers found for {num_errors} error(s): {_FAILURE_EXPLANATIONS[reason]}."
+        )
+
+
+def _undetectable_faults(faults: npt.NDArray[np.int8], stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.int64]:
+    """Return the indices of the faults that commute with every stabilizer in `stabs`.
+
+    Such faults cannot be detected by any measurement built from `stabs`, so no verification exists.
+    """
+    if len(faults) == 0 or stabs.shape[0] == 0:
+        return np.arange(len(faults))
+    return np.where(np.all(faults @ stabs.T % 2 == 0, axis=1))[0]
+
+
 class FaultyStatePrepCircuit:
     """Represents a state preparation circuit for a CSS code."""
 
-    def __init__(self, circ: CNOTCircuit, max_x_errors: int, max_z_errors: int) -> None:
+    def __init__(
+        self,
+        circ: CNOTCircuit,
+        max_x_errors: int,
+        max_z_errors: int,
+        *,
+        x_distance: int | None = None,
+        z_distance: int | None = None,
+    ) -> None:
         """Initialize a state preparation circuit.
 
         Args:
             circ: The state preparation circuit.
             max_x_errors: Maximum number of independent x errors that can happen in the circuit.
             max_z_errors: Maximum number of independent z errors that can happen in the circuit.
+            x_distance: X distance of the code whose state the circuit prepares, if known. The prepared state alone
+                does not determine the code distance.
+            z_distance: Z distance of the code whose state the circuit prepares, if known.
         """
         if not circ.is_state():
             msg = "Input circuit is not a state!"
@@ -62,6 +124,8 @@ class FaultyStatePrepCircuit:
         self.num_qubits = circ.num_qubits()
         self.max_x_errors = max_x_errors
         self.max_z_errors = max_z_errors
+        self.x_distance = x_distance
+        self.z_distance = z_distance
 
         if self.max_x_errors == 0 and self.max_z_errors == 0:  # pragma: no cover
             warnings.warn(
@@ -77,6 +141,18 @@ class FaultyStatePrepCircuit:
         self.z_fault_sets: list[PureFaultSet] = []
         self.x_fault_sets_unreduced: list[PureFaultSet] = []
         self.z_fault_sets_unreduced: list[PureFaultSet] = []
+        # The value of `reduce` that the cached X and Z fault sets were computed with.
+        self._fault_sets_reduced: dict[bool, bool] = {}
+
+    def _clear_fault_sets(self, x_errors: bool) -> None:
+        """Clear the cached X or Z fault sets."""
+        if x_errors:
+            self.x_fault_sets.clear()
+            self.x_fault_sets_unreduced.clear()
+        else:
+            self.z_fault_sets.clear()
+            self.z_fault_sets_unreduced.clear()
+        self._fault_sets_reduced.pop(x_errors, None)
 
     def compute_fault_sets(self, reduce: bool = True) -> None:
         """Compute the fault sets for the state preparation circuit."""
@@ -96,6 +172,10 @@ class FaultyStatePrepCircuit:
         """
         if num_errors == 0:
             return PureFaultSet(self.circ.num_qubits())
+        if self._fault_sets_reduced.get(x_errors, reduce) != reduce:
+            # The cached fault sets were computed with another value of `reduce`.
+            self._clear_fault_sets(x_errors)
+        self._fault_sets_reduced[x_errors] = reduce
         fault_sets = self.x_fault_sets if x_errors else self.z_fault_sets
         fault_sets_unreduced = self.x_fault_sets_unreduced if x_errors else self.z_fault_sets_unreduced
         if len(fault_sets) >= num_errors:
@@ -134,9 +214,11 @@ class FaultyStatePrepCircuit:
         return fs
 
     def set_max_errors(self, max_x_errors: int, max_z_errors: int) -> None:
-        """Set maximum errors. Also resets cached fault sets."""
+        """Set the maximum numbers of X and Z errors and clear the cached fault sets."""
         self.max_x_errors = max_x_errors
         self.max_z_errors = max_z_errors
+        self._clear_fault_sets(x_errors=True)
+        self._clear_fault_sets(x_errors=False)
 
     def combine_faults(
         self, additional_faults: PureFaultSet, x_errors: bool = True, reduce: bool = False
@@ -202,6 +284,9 @@ def heuristic_prep_circuit(
 
     Returns:
         A state preparation circuit for the given code.
+
+    Raises:
+        ValueError: If ``state`` is not "all_zero", "all_plus" or a string of k characters "0" and "+".
     """
     logger.info("Starting heuristic state preparation.")
 
@@ -212,8 +297,11 @@ def heuristic_prep_circuit(
         checks = code.Hz
         type_ = "Z"
     else:
-        assert len(state) == code.k, "Logical state must be a string of length k."
-        assert all(s in {"+", "0"} for s in state), "Logical state must be a string of '+' and '0' characters."
+        if len(state) != code.k or any(s not in {"+", "0"} for s in state):
+            msg = (
+                f'state must be "all_zero", "all_plus" or a string of k={code.k} characters "0" and "+", got {state!r}.'
+            )
+            raise ValueError(msg)
 
         x_indices = [i for i, state in enumerate(state) if state == "+"]
         z_indices = [i for i, state in enumerate(state) if state == "0"]
@@ -238,7 +326,9 @@ def heuristic_prep_circuit(
         config=config,
     )
 
-    return FaultyStatePrepCircuit(circ, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        circ, code.x_distance // 2, code.z_distance // 2, x_distance=code.x_distance, z_distance=code.z_distance
+    )
 
 
 def _optimal_prep_circuit(
@@ -255,7 +345,8 @@ def _optimal_prep_circuit(
     Shared implementation for the gate- and depth-optimal state-prep synthesizers; delegates to
     :func:`~mqt.qecc.circuit_synthesis.exact.synthesize_isometry_exact` (see the Exact Circuit
     Synthesis guide for the full interface) and wraps the result with the fault metadata used by
-    the verification pipeline. Returns ``None`` when no circuit exists within the bounds/timeout.
+    the verification pipeline. Returns ``None`` when no circuit exists within the bounds/timeout or the circuit
+    fails verification.
     """
     checks = CheckMatrix(code.Hx, pauli_type="X") if zero_state else CheckMatrix(code.Hz, pauli_type="Z")
     result = synthesize_isometry_exact(
@@ -271,7 +362,13 @@ def _optimal_prep_circuit(
     if result.status != SynthesisStatus.SUCCESS:
         return None
     assert isinstance(result.circuit, CNOTCircuit)
-    return FaultyStatePrepCircuit(result.circuit, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        result.circuit,
+        code.x_distance // 2,
+        code.z_distance // 2,
+        x_distance=code.x_distance,
+        z_distance=code.z_distance,
+    )
 
 
 def depth_optimal_prep_circuit(
@@ -291,6 +388,9 @@ def depth_optimal_prep_circuit(
         max_depth: maximum depth to reach
         min_timeout: minimum timeout to start with
         max_timeout: maximum timeout to reach
+
+    Returns:
+        The state preparation circuit, or None if no circuit with depth at most ``max_depth`` was found within the timeout.
     """
     return _optimal_prep_circuit(code, zero_state, Objective.DEPTH, min_depth, max_depth, min_timeout, max_timeout)
 
@@ -312,6 +412,9 @@ def gate_optimal_prep_circuit(
         max_gates: maximum number of gates to reach
         min_timeout: minimum timeout to start with
         max_timeout: maximum timeout to reach
+
+    Returns:
+        The state preparation circuit, or None if no circuit with at most ``max_gates`` gates was found within the timeout.
     """
     return _optimal_prep_circuit(code, zero_state, Objective.GATE_COUNT, min_gates, max_gates, min_timeout, max_timeout)
 
@@ -336,6 +439,11 @@ def gate_optimal_verification_stabilizers(
 
     Returns:
         A list of stabilizers for each number of errors to verify the state preparation circuit.
+
+    Raises:
+        VerificationStabilizersNotFoundError: If no verification stabilizers could be found for a
+            non-empty fault set. A fault set that requires no verification yields an empty layer
+            instead and does not raise.
     """
     return [
         layers[0] if layers != [] else []
@@ -373,6 +481,11 @@ def all_gate_optimal_verification_stabilizers(
 
     Returns:
         A list of all equivalent stabilizers for each number of errors to verify the state preparation circuit.
+
+    Raises:
+        VerificationStabilizersNotFoundError: If no verification stabilizers could be found for a
+            non-empty fault set. A fault set that requires no verification yields an empty layer
+            instead and does not raise.
     """
     n_layers = len(fault_sets)
     layers: list[list[list[npt.NDArray[np.int8]]]] = [[] for _ in range(n_layers)]
@@ -388,6 +501,10 @@ def all_gate_optimal_verification_stabilizers(
             logger.info(f"No non-trivial faults for {layer + 1} errors")
             layers[layer] = []
             continue
+
+        if _undetectable_faults(faults.faults, stabs).size > 0:
+            raise VerificationStabilizersNotFoundError(reason="undetectable", num_errors=layer + 1)
+
         # Start with maximal number of ancillas
         # Minimal CNOT solution must be achievable with these
         num_anc = max_ancillas
@@ -409,14 +526,12 @@ def all_gate_optimal_verification_stabilizers(
             max_timeout,
         )
 
-        if res is not None:
-            measurements, num_cnots = res
-        else:
-            measurements = None
+        measurements, num_cnots = res.result, res.param
 
         if measurements is None:
-            logger.info(f"No verification stabilizers found for {layer + 1} errors")
-            return []  # No solution found
+            raise VerificationStabilizersNotFoundError(
+                reason="timeout" if res.timed_out else "budget", num_errors=layer + 1
+            )
 
         logger.info(f"Found verification stabilizers for {layer + 1} errors with {num_cnots} CNOTs")
         # If any measurements are unused we can reduce the number of ancillas at least by that
@@ -469,6 +584,9 @@ def all_gate_optimal_verification_stabilizers(
             if all_stabs:
                 layers[layer] = all_stabs
                 logger.info(f"Found {len(layers[layer])} equivalent solutions for {layer} errors")
+            else:
+                # The search above already found a valid solution, so never fall back to an empty layer.
+                layers[layer] = [measurements]
 
     return layers
 
@@ -479,40 +597,55 @@ def _verification_circuit(
     only_first_layer: bool = True,
     verify_x_first: bool = True,
     flag_first_layer: bool = False,
+    strict: bool = True,
 ) -> QuantumCircuit:
     logger.info("Finding verification stabilizers for the state preparation circuit")
 
     sp_circ.compute_fault_sets(reduce=True)
+    first_type, second_type = ("X", "Z") if verify_x_first else ("Z", "X")
     if verify_x_first:
-        first_fault_sets = sp_circ.x_fault_sets
-        first_checks = sp_circ.z_checks
-        if not only_first_layer:
-            second_fault_sets = sp_circ.z_fault_sets
-            second_checks = sp_circ.x_checks
+        first_fault_sets, first_checks = sp_circ.x_fault_sets, sp_circ.z_checks
+        second_fault_sets, second_checks = sp_circ.z_fault_sets, sp_circ.x_checks
     else:
-        first_fault_sets = sp_circ.z_fault_sets
-        first_checks = sp_circ.x_checks
-        if not only_first_layer:
-            second_fault_sets = sp_circ.x_fault_sets
-            second_checks = sp_circ.z_checks
+        first_fault_sets, first_checks = sp_circ.z_fault_sets, sp_circ.x_checks
+        second_fault_sets, second_checks = sp_circ.x_fault_sets, sp_circ.z_checks
 
-    layers_1 = verification_stabs_fun(first_fault_sets, first_checks)
-    measurements_1 = [measurement for layer in layers_1 for measurement in layer]
-    if not flag_first_layer:
-        if measurements_1:
-            additional_errors = get_hook_errors(measurements_1)
-            extended_fault_sets = sp_circ.combine_faults(
-                additional_faults=additional_errors, x_errors=not verify_x_first
+    def verify_layer(
+        fault_sets: list[PureFaultSet], checks: npt.NDArray[np.int8], error_type: str
+    ) -> list[list[npt.NDArray[np.int8]]]:
+        """Search one verification layer, honouring `strict` if the search is unsuccessful."""
+        try:
+            return verification_stabs_fun(fault_sets, checks)
+        except VerificationStabilizersNotFoundError as exc:
+            if strict:
+                raise
+            logger.warning(
+                f"{exc} The returned circuit is not fault tolerant with respect to the {error_type} errors "
+                f"of the state preparation circuit."
             )
-        else:
-            extended_fault_sets = second_fault_sets
+            return []
 
-        if not only_first_layer:
-            layers_2 = verification_stabs_fun(extended_fault_sets, second_checks)
-    elif not only_first_layer:
-        layers_2 = verification_stabs_fun(second_fault_sets, second_checks)
-
-    measurements_2 = [measurement for layer in layers_2 for measurement in layer] if not only_first_layer else []
+    layers_1 = verify_layer(first_fault_sets, first_checks, first_type)
+    measurements_1 = [measurement for layer in layers_1 for measurement in layer]
+    if only_first_layer:
+        measurements_2 = []
+        if any(len(fault_set) > 0 for fault_set in second_fault_sets):
+            logger.warning(
+                f"only_first_layer is set, so the {second_type} errors of the state preparation circuit are not "
+                f"verified even though the circuit propagates them. The returned circuit is not fault tolerant "
+                f"with respect to {second_type} errors. Set verify_x_first={not verify_x_first} to verify them "
+                f"instead, or only_first_layer=False to verify both error types."
+            )
+    else:
+        if not flag_first_layer and measurements_1:
+            # the hook errors of the first layer are not flagged, so they have to be caught by the second layer
+            additional_errors = get_hook_errors(measurements_1)
+            second_fault_sets = sp_circ.combine_faults(
+                additional_faults=additional_errors,
+                x_errors=not verify_x_first,
+            )
+        layers_2 = verify_layer(second_fault_sets, second_checks, second_type)
+        measurements_2 = [measurement for layer in layers_2 for measurement in layer]
 
     z_measurements = measurements_1 if verify_x_first else measurements_2
     x_measurements = measurements_2 if verify_x_first else measurements_1
@@ -533,6 +666,7 @@ def gate_optimal_verification_circuit(
     only_first_layer: bool = False,
     verify_x_first: bool = True,
     flag_first_layer: bool = False,
+    strict: bool = True,
 ) -> QuantumCircuit:
     r"""Return a verified state preparation circuit.
 
@@ -545,12 +679,19 @@ def gate_optimal_verification_circuit(
         min_timeout: The minimum time to allow each search to run for.
         max_timeout: The maximum time to allow each search to run for.
         max_ancillas: The maximum number of ancillas to allow in each layer verification circuit.
-        only_first_layer: If True, only the first error type will be verified. The type depends on the `verify_x_first` argument.
+        only_first_layer: If True, only the first error type will be verified. The type depends on the `verify_x_first` argument. Since the hook errors of the first layer are then neither flagged nor caught by a second layer, this is only sound if the unverified error type acts trivially on the prepared state, e.g. Z errors when preparing a logical :math:`|0\rangle`. A warning is logged if the unverified error type has a non-empty fault set.
         verify_x_first: If True, X-errors are verified first.
-        flag_first_layer: If True, the first verification layer (verifying X or Z errors) will also be flagged. If False, the potential hook errors introduced by the first layer will be caught by the second layer. This is only relevant if full_fault_tolerance is True.
+        flag_first_layer: If True, the first verification layer (verifying X or Z errors) will also be flagged. If False, the potential hook errors introduced by the first layer will be caught by the second layer, which requires `only_first_layer` to be False.
+        strict: If True, an unsuccessful verification stabilizer search raises `VerificationStabilizersNotFoundError`. If False, the search failure is only logged as a warning and a circuit without the corresponding verification measurements is returned, which is then not fault tolerant.
 
     Returns:
-        QuantumCircuit combining the state preparation and verification circuit.
+        QuantumCircuit combining the state preparation and verification circuit. If a fault set requires no
+        verification the corresponding measurements are simply omitted.
+
+    Raises:
+        VerificationStabilizersNotFoundError: If `strict` is True and no verification stabilizers could be
+            found for a non-empty fault set. The `reason` attribute states whether the faults are
+            undetectable, the search budget was too small, or the search timed out.
     """
 
     def verification_stabs_fun(
@@ -564,6 +705,7 @@ def gate_optimal_verification_circuit(
         only_first_layer=only_first_layer,
         verify_x_first=verify_x_first,
         flag_first_layer=flag_first_layer,
+        strict=strict,
     )
 
 
@@ -574,6 +716,7 @@ def heuristic_verification_circuit(
     only_first_layer: bool = False,
     verify_x_first: bool = True,
     flag_first_layer: bool = False,
+    strict: bool = True,
 ) -> QuantumCircuit:
     r"""Return a verified state preparation circuit.
 
@@ -583,12 +726,19 @@ def heuristic_verification_circuit(
         sp_circ: The state preparation circuit to verify.
         max_covering_sets: The maximum number of covering sets to consider.
         find_coset_leaders: Whether to find coset leaders for the found measurements. This is done using SAT solvers so it can be slow.
-        only_first_layer: If True, only the first error type will be verified. The type depends on the `verify_x_first` argument.
+        only_first_layer: If True, only the first error type will be verified. The type depends on the `verify_x_first` argument. Since the hook errors of the first layer are then neither flagged nor caught by a second layer, this is only sound if the unverified error type acts trivially on the prepared state, e.g. Z errors when preparing a logical :math:`|0\rangle`. A warning is logged if the unverified error type has a non-empty fault set.
         verify_x_first: If True, X-errors are verified first.
-        flag_first_layer: If True, the first verification layer (verifying X or Z errors) will also be flagged. If False, the potential hook errors introduced by the first layer will be caught by the second layer. This is only relevant if full_fault_tolerance is True.
+        flag_first_layer: If True, the first verification layer (verifying X or Z errors) will also be flagged. If False, the potential hook errors introduced by the first layer will be caught by the second layer, which requires `only_first_layer` to be False.
+        strict: If True, an unsuccessful verification stabilizer search raises `VerificationStabilizersNotFoundError`. If False, the search failure is only logged as a warning and a circuit without the corresponding verification measurements is returned, which is then not fault tolerant.
 
     Returns:
-        QuantumCircuit combining the state preparation and verification circuit.
+        QuantumCircuit combining the state preparation and verification circuit. If a fault set requires no
+        verification the corresponding measurements are simply omitted.
+
+    Raises:
+        VerificationStabilizersNotFoundError: If `strict` is True and no verification stabilizers could be
+            found for a non-empty fault set. The `reason` attribute states whether the faults are
+            undetectable, the search budget was too small, or the search timed out.
     """
 
     def verification_stabs_fun(
@@ -602,6 +752,7 @@ def heuristic_verification_circuit(
         only_first_layer=only_first_layer,
         verify_x_first=verify_x_first,
         flag_first_layer=flag_first_layer,
+        strict=strict,
     )
 
 
@@ -618,6 +769,11 @@ def heuristic_verification_stabilizers(
         stabs: The stabilizer generators to verify the fault sets.
         max_covering_sets: The maximum number of covering sets to consider.
         find_coset_leaders: Whether to find coset leaders for the found measurements. This is done using SAT solvers so it can be slow.
+
+    Raises:
+        VerificationStabilizersNotFoundError: If no verification stabilizers could be found for a
+            non-empty fault set. A fault set that requires no verification yields an empty layer
+            instead and does not raise.
     """
     logger.info("Finding verification stabilizers using heuristic method")
     n_layers = len(fault_sets)
@@ -631,6 +787,10 @@ def heuristic_verification_stabilizers(
         if len(faults) == 0:
             layers[num_errors] = []
             continue
+
+        # Without this check _set_cover below can never cover the undetectable faults and would not terminate.
+        if _undetectable_faults(faults.faults, stabs).size > 0:
+            raise VerificationStabilizersNotFoundError(reason="undetectable", num_errors=num_errors + 1)
 
         layers[num_errors] = _heuristic_layer(faults.faults, stabs, find_coset_leaders, max_covering_sets)
 
@@ -649,6 +809,11 @@ def _set_cover(
 
     while universe:
         best = max(cands, key=lambda stab: (len(stab & universe), -np.sum(mapping[stab])))
+        if not best & universe:  # pragma: no cover
+            # Without this the loop would never terminate. The callers guard against undetectable faults,
+            # so reaching this point means the set cover was called with an uncoverable universe.
+            msg = "Some of the faults are not detectable by any of the given stabilizers."
+            raise ValueError(msg)
         cover.add(best)
         universe -= best
     return cover
@@ -780,10 +945,11 @@ def _measure_ft_z(qc: QuantumCircuit, z_measurements: npt.NDArray[np.int8], t: i
     for i, m in enumerate(z_measurements):
         stab = np.where(m != 0)[0]
         if flags:
+            # measure_flagged also measures the ancilla.
             measure_flagged(qc, stab, z_anc[i], z_c[i], z_measurement=True, t=t)
         else:
             qc.cx(stab, [z_anc[i]] * len(stab))
-    qc.measure(z_anc, z_c)
+            qc.measure(z_anc[i], z_c[i])
 
 
 def _measure_ft_stabs(
@@ -804,7 +970,7 @@ def _measure_ft_stabs(
 
     else:
         _measure_ft_x(measured_circ, x_measurements, flags=flag_first_layer, t=sp_circ.max_x_errors)
-        _measure_ft_z(measured_circ, z_measurements, t=sp_circ.max_z_errors)
+        _measure_ft_z(measured_circ, z_measurements, flags=True, t=sp_circ.max_z_errors)
 
     return measured_circ
 
@@ -902,15 +1068,25 @@ def all_verification_stabilizers(
 
 
 def naive_verification_circuit(sp_circ: FaultyStatePrepCircuit, flag_first_layer: bool = True) -> QuantumCircuit:
-    """Naive verification circuit for a state preparation circuit."""
+    """Naive verification circuit for a state preparation circuit.
+
+    The circuit measures every Z stabilizer generator of the prepared state ``max_z_errors`` times and every X
+    stabilizer generator ``max_x_errors`` times.
+
+    Args:
+        sp_circ: The state preparation circuit.
+        flag_first_layer: If True, the measurements of the first layer (the Z stabilizers) are flagged. The
+            measurements of the second layer are always flagged.
+
+    Returns:
+        The state preparation circuit followed by the verification measurements.
+    """
     code = sp_circ.circ.get_code()
 
-    z_measurements = code.Hz
-    x_measurements = code.Hx
     return _measure_ft_stabs(
         sp_circ,
-        z_measurements=z_measurements * sp_circ.max_z_errors,
-        x_measurements=x_measurements * sp_circ.max_x_errors,
+        z_measurements=np.tile(code.Hz, (sp_circ.max_z_errors, 1)),
+        x_measurements=np.tile(code.Hx, (sp_circ.max_x_errors, 1)),
         flag_first_layer=flag_first_layer,
     )
 
@@ -926,5 +1102,5 @@ def get_hook_errors(measurements: list[npt.NDArray[np.int8]]) -> PureFaultSet:
             errors.append(error.copy())
 
     if len(errors) == 0:
-        return PureFaultSet(measurements[0].shape[1])
+        return PureFaultSet(len(measurements[0]))
     return PureFaultSet.from_fault_array(np.array(errors))

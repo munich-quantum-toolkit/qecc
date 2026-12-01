@@ -9,13 +9,26 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
+import stim
+import z3
 
-from mqt.qecc.circuit_synthesis.circuits import CNOTCircuit
+from mqt.qecc.circuit_synthesis.circuits import CliffordIsometry, CNOTCircuit
 from mqt.qecc.circuit_synthesis.encoding import depth_optimal_encoding_circuit_non_css
+from mqt.qecc.circuit_synthesis.exact import search
+from mqt.qecc.circuit_synthesis.exact.encoding_interface import CliffordGateCountEncoding
+from mqt.qecc.circuit_synthesis.exact.gate_operations import (
+    CNOTGate,
+    IdentityGate,
+    SymbolicGateOperation,
+    get_clifford_extended_gate_set,
+    get_standard_clifford_gate_set,
+)
 from mqt.qecc.circuit_synthesis.exact.search import synthesize_isometry_exact
-from mqt.qecc.circuit_synthesis.exact.types import Objective, SynthesisStatus, TargetKind
+from mqt.qecc.circuit_synthesis.exact.types import Objective, SynthesisResult, SynthesisStatus, TargetKind
 from mqt.qecc.circuit_synthesis.exact.verification import (
     verify_css_isometry,
     verify_css_state,
@@ -23,6 +36,9 @@ from mqt.qecc.circuit_synthesis.exact.verification import (
 )
 from mqt.qecc.codes.core.pauli import CheckMatrix, StabilizerTableau
 from mqt.qecc.codes.core.stabilizer_code import StabilizerCode
+
+if TYPE_CHECKING:
+    from mqt.qecc.circuit_synthesis.exact.encoding_interface import SynthesisEncoding
 
 
 @pytest.mark.parametrize(
@@ -276,6 +292,82 @@ def test_verification_flag(
     assert result.verified is verify_flag
 
 
+@pytest.mark.parametrize("use_exponential_backoff", [False, True])
+def test_failed_verification_is_an_error(
+    plus_state: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau],
+    use_exponential_backoff: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that a circuit that fails verification gives the status ERROR, not SUCCESS."""
+    monkeypatch.setattr(search, "verify_stabilizer_state", lambda *_args: False)
+    stabilizers, _x_logicals, _z_logicals = plus_state
+
+    result = synthesize_isometry_exact(
+        target=stabilizers,
+        target_kind=TargetKind.STABILIZER_STATE,
+        objective=Objective.GATE_COUNT,
+        lower_bound=0,
+        upper_bound=5,
+        use_exponential_backoff=use_exponential_backoff,
+    )
+
+    assert result.status == SynthesisStatus.ERROR
+    assert result.verified is False
+    assert result.circuit is not None
+    assert "fails verification" in result.message
+
+
+def test_descent_stops_at_failed_verification(
+    bell_state: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau],
+) -> None:
+    """Test that the descent of the exponential-backoff search returns the error of a smaller failing circuit.
+
+    The descent starts from a verified circuit. It must not keep that circuit when a smaller circuit fails
+    verification.
+    """
+    stabilizers, _x_logicals, _z_logicals = bell_state
+    encoding = CliffordGateCountEncoding(get_standard_clifford_gate_set(), allow_qubit_permutation=True)
+    verified_result = SynthesisResult(status=SynthesisStatus.SUCCESS, verified=True)
+
+    result = search._descend_to_optimum(  # ruff: ignore[private-member-access]
+        encoding,
+        stabilizers,
+        k=0,
+        sat_bound=5,
+        lower_bound=0,
+        best=verified_result,
+        is_depth=False,
+        verify=True,
+        verify_fn=lambda _circuit: False,
+        postprocess=None,
+        max_timeout=60,
+    )
+
+    assert result.status == SynthesisStatus.ERROR
+    assert "fails verification" in result.message
+
+
+def test_failed_verification_is_ignored_without_verification(
+    plus_state: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Test that the verifier does not run when verification is turned off."""
+    monkeypatch.setattr(search, "verify_stabilizer_state", lambda *_args: False)
+    stabilizers, _x_logicals, _z_logicals = plus_state
+
+    result = synthesize_isometry_exact(
+        target=stabilizers,
+        target_kind=TargetKind.STABILIZER_STATE,
+        objective=Objective.GATE_COUNT,
+        lower_bound=0,
+        upper_bound=5,
+        verify=False,
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is False
+
+
 def test_lower_bound_respected(bell_state: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau]) -> None:
     """Test that search respects lower bound."""
     stabilizers, _x_logicals, _z_logicals = bell_state
@@ -328,6 +420,28 @@ def test_qubit_permutation_disabled(
     assert result.status == SynthesisStatus.SUCCESS
     assert result.circuit is not None
     assert result.gate_count == 3
+
+
+def test_clifford_unitary_keeps_qubit_order_by_default(
+    swap_unitary: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau],
+) -> None:
+    """Test that a Clifford unitary target gives a circuit for the unitary itself, not a permuted unitary."""
+    stabilizers, x_logicals, z_logicals = swap_unitary
+
+    result = synthesize_isometry_exact(
+        target=stabilizers,
+        target_kind=TargetKind.CLIFFORD_UNITARY,
+        objective=Objective.GATE_COUNT,
+        x_logicals=x_logicals,
+        z_logicals=z_logicals,
+        lower_bound=0,
+        upper_bound=5,
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert isinstance(result.circuit, CliffordIsometry)
+    assert result.gate_count == 3
+    assert result.circuit.to_stim_circuit().to_tableau() == stim.Tableau.from_named_gate("SWAP")
 
 
 def test_zero_bound_with_identity_state(
@@ -777,6 +891,145 @@ def test_result_contains_metadata(plus_state: tuple[StabilizerTableau, Stabilize
 
 
 # ---------------------------------------------------------------------------
+# Dependent stabilizer generators and checks
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+def test_css_state_dependent_checks(objective: Objective) -> None:
+    """Test that a redundant check does not change the prepared CSS state."""
+    checks = CheckMatrix(np.array([[1, 1, 0], [0, 1, 1], [1, 0, 1]], dtype=np.int8), pauli_type="X")
+    independent_checks = CheckMatrix(np.array([[1, 1, 0], [0, 1, 1]], dtype=np.int8), pauli_type="X")
+
+    result = synthesize_isometry_exact(checks, TargetKind.CSS_STATE, objective, 0, 6)
+    independent_result = synthesize_isometry_exact(independent_checks, TargetKind.CSS_STATE, objective, 0, 6)
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is True
+    assert isinstance(result.circuit, CNOTCircuit)
+    assert verify_css_state(result.circuit, checks)
+    assert (result.gate_count, result.depth) == (independent_result.gate_count, independent_result.depth)
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+def test_css_isometry_dependent_checks(objective: Objective) -> None:
+    """Test that a duplicated check row does not make a CSS isometry unsatisfiable."""
+    checks = CheckMatrix(np.array([[1, 1, 0], [1, 1, 0], [0, 1, 1]], dtype=np.int8), pauli_type="X")
+    x_logicals = CheckMatrix(np.array([[1, 0, 0]], dtype=np.int8), pauli_type="X")
+
+    result = synthesize_isometry_exact(checks, TargetKind.CSS_ISOMETRY, objective, 0, 6, x_logicals=x_logicals)
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is True
+    assert result.gate_count == 2
+    assert isinstance(result.circuit, CNOTCircuit)
+    assert verify_css_isometry(result.circuit, checks, x_logicals, k=1)
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+def test_stabilizer_state_dependent_generators(objective: Objective) -> None:
+    """Test the Bell state given by XX, ZZ and their product -YY."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["XX", "ZZ", "-YY"])
+
+    result = synthesize_isometry_exact(stabilizers, TargetKind.STABILIZER_STATE, objective, 0, 4)
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is True
+    assert isinstance(result.circuit, CliffordIsometry)
+    assert verify_stabilizer_state(result.circuit, stabilizers)
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+@pytest.mark.parametrize("generators", [["ZZI", "IZZ", "ZIZ"], ["ZZI", "ZZI", "IZZ"], ["ZZI", "-ZIZ", "-IZZ"]])
+def test_clifford_isometry_dependent_generators(generators: list[str], objective: Objective) -> None:
+    """Test the 3-qubit bit-flip code given by dependent Z checks."""
+    stabilizers = StabilizerTableau.from_pauli_strings(generators)
+    x_logicals = StabilizerTableau.from_pauli_strings(["XXX"])
+    z_logicals = StabilizerTableau.from_pauli_strings(["ZII"])
+
+    result = synthesize_isometry_exact(
+        stabilizers, TargetKind.CLIFFORD_ISOMETRY, objective, 0, 4, x_logicals, z_logicals
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is True
+    assert isinstance(result.circuit, CliffordIsometry)
+    code = StabilizerCode(generators, x_logicals=["XXX"], z_logicals=["ZII"])
+    assert result.circuit.get_code().is_equivalent(code)
+
+
+def test_stabilizer_generators_generate_minus_identity() -> None:
+    """Test that generators whose product is -I are rejected."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["XX", "ZZ", "YY"])
+
+    with pytest.raises(ValueError, match="do not generate a stabilizer group"):
+        synthesize_isometry_exact(stabilizers, TargetKind.STABILIZER_STATE, Objective.GATE_COUNT, 0, 4)
+
+
+def test_clifford_isometry_too_few_independent_generators() -> None:
+    """Test that a generator set with too small a rank for the number of logical qubits is rejected."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["ZZI", "ZZI"])
+    x_logicals = StabilizerTableau.from_pauli_strings(["XXX"])
+    z_logicals = StabilizerTableau.from_pauli_strings(["ZII"])
+
+    with pytest.raises(ValueError, match="Expected 2 independent stabilizer generators"):
+        synthesize_isometry_exact(
+            stabilizers, TargetKind.CLIFFORD_ISOMETRY, Objective.GATE_COUNT, 0, 4, x_logicals, z_logicals
+        )
+
+
+def test_stabilizer_state_too_few_generators() -> None:
+    """Test that two generators on three qubits are rejected, because they do not define a state."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["ZZI", "IZZ"])
+
+    with pytest.raises(ValueError, match="Expected 3 independent stabilizer generators"):
+        synthesize_isometry_exact(stabilizers, TargetKind.STABILIZER_STATE, Objective.GATE_COUNT, 0, 4)
+
+
+@pytest.mark.parametrize("target_kind", [TargetKind.STABILIZER_STATE, TargetKind.CLIFFORD_ISOMETRY])
+def test_anticommuting_stabilizer_generators(target_kind: TargetKind) -> None:
+    """Test that stabilizer generators that do not commute are rejected."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["XI", "ZI"])
+    x_logicals = StabilizerTableau.from_pauli_strings(["IX"])
+    z_logicals = StabilizerTableau.from_pauli_strings(["IZ"])
+
+    with pytest.raises(ValueError, match="must commute"):
+        synthesize_isometry_exact(stabilizers, target_kind, Objective.GATE_COUNT, 0, 4, x_logicals, z_logicals)
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+@pytest.mark.parametrize("target_kind", [TargetKind.CSS_STATE, TargetKind.CSS_ISOMETRY])
+def test_css_synthesis_rejects_non_cnot_gates(
+    css_isometry_4q: tuple[CheckMatrix, CheckMatrix, CheckMatrix], target_kind: TargetKind, objective: Objective
+) -> None:
+    """Test that CSS synthesis rejects a gate set with gates other than CNOT and identity gates."""
+    checks, x_logicals, _z_logicals = css_isometry_4q
+
+    with pytest.raises(ValueError, match="unsupported gates: CZ, H, S, SX"):
+        synthesize_isometry_exact(
+            checks, target_kind, objective, 0, 4, x_logicals, gate_set=get_clifford_extended_gate_set()
+        )
+
+
+@pytest.mark.parametrize("objective", [Objective.GATE_COUNT, Objective.DEPTH])
+@pytest.mark.parametrize("gate_set", [{"ID": IdentityGate}, {"CX": CNOTGate}])
+def test_css_synthesis_uses_fixed_basis(
+    repetition_code_check_matrix: CheckMatrix,
+    gate_set: dict[str, type[SymbolicGateOperation]],
+    objective: Objective,
+) -> None:
+    """Test that CSS synthesis accepts any subset of the CNOT and identity basis and still uses CNOT gates."""
+    result = synthesize_isometry_exact(
+        repetition_code_check_matrix, TargetKind.CSS_STATE, objective, 0, 4, gate_set=gate_set
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert isinstance(result.circuit, CNOTCircuit)
+    assert result.circuit.num_cnots() > 0
+    assert verify_css_state(result.circuit, repetition_code_check_matrix)
+
+
+# ---------------------------------------------------------------------------
 # Exponential-backoff search (min_timeout)
 # ---------------------------------------------------------------------------
 
@@ -893,3 +1146,68 @@ def test_min_timeout_unsat_when_bounds_insufficient(
 
     assert result.status == SynthesisStatus.UNSAT
     assert result.circuit is None
+
+
+class _TimedOutSolver:
+    """Stand-in for a solver whose check ran into its timeout."""
+
+    @staticmethod
+    def reason_unknown() -> str:
+        return "timeout"
+
+
+def _time_out_bound_one(monkeypatch: pytest.MonkeyPatch, max_timeout_for_timeout: int) -> None:
+    """Let the solver time out at bound 1 for every per-bound budget below ``max_timeout_for_timeout`` seconds."""
+    solve_bound = search._solve_bound  # ruff: ignore[private-member-access]
+
+    def fake_solve_bound(
+        encoding: SynthesisEncoding, target: StabilizerTableau | CheckMatrix, k: int, bound: int, timeout_s: int
+    ) -> tuple[z3.CheckSatResult, z3.Solver | _TimedOutSolver]:
+        if bound == 1 and timeout_s < max_timeout_for_timeout:
+            return z3.unknown, _TimedOutSolver()
+        return solve_bound(encoding, target, k, bound, timeout_s)
+
+    monkeypatch.setattr(search, "_solve_bound", fake_solve_bound)
+
+
+@pytest.mark.parametrize(
+    ("max_timeout_for_timeout", "expected_gate_count", "expected_proven_optimal"),
+    [
+        # Bound 1 times out in the ascending phase only, so the descent finds the 1-gate circuit.
+        (8, 1, True),
+        # Bound 1 always times out, so nothing proves the 3-gate circuit optimal.
+        (9, 3, False),
+    ],
+)
+def test_backoff_optimality_with_gate_count_parity_gap(
+    hadamard_unitary: tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau],
+    monkeypatch: pytest.MonkeyPatch,
+    max_timeout_for_timeout: int,
+    expected_gate_count: int,
+    expected_proven_optimal: bool,
+) -> None:
+    """Test the descent of the exponential-backoff search when the gate-count encoding is not monotone.
+
+    The gate-count encoding puts a gate in every slot. A Hadamard gate on one qubit therefore has a
+    solution at bounds 1 and 3, but not at bound 2. A proof that bound 2 is UNSAT does not prove that
+    bound 1 is UNSAT.
+    """
+    _time_out_bound_one(monkeypatch, max_timeout_for_timeout)
+    stabilizers, x_logicals, z_logicals = hadamard_unitary
+
+    result = synthesize_isometry_exact(
+        stabilizers,
+        TargetKind.CLIFFORD_UNITARY,
+        Objective.GATE_COUNT,
+        lower_bound=1,
+        upper_bound=3,
+        x_logicals=x_logicals,
+        z_logicals=z_logicals,
+        use_exponential_backoff=True,
+        min_timeout=1,
+        timeout=8,
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.gate_count == expected_gate_count
+    assert result.proven_optimal is expected_proven_optimal

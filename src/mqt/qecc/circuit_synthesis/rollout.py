@@ -50,9 +50,16 @@ def _normalize_rollout_candidates(num_candidates: int | list[int], rollout: int)
     return list(num_candidates[:rollout])
 
 
-def _create_fresh_rollout_strategy(strategy: EliminationStrategy) -> EliminationStrategy:
-    fresh_filters = None
-    if strategy.filters:
+def _create_fresh_rollout_strategy(
+    strategy: EliminationStrategy, filters: list[OperationFilter] | None = None
+) -> EliminationStrategy:
+    """Return a copy of ``strategy`` with a new candidate generator.
+
+    The candidate generator and the strategy share one list of filters. If ``filters`` is None, the list holds copies
+    of the filters of ``strategy``.
+    """
+    fresh_filters = filters
+    if fresh_filters is None and strategy.filters:
         fresh_filters = [f.copy() for f in strategy.filters]
 
     candidate_generator_cls = type(strategy.candidate_generator)
@@ -258,16 +265,11 @@ class RolloutCandidateGenerator(CandidateGenerator):
             A new EliminationStrategy with fresh generator and filters.
         """
         child_eval_prefix = EliminationSequence([*self._evaluation_prefix.operations, op])
-        child_base_strategy = _create_fresh_rollout_strategy(self.base_strategy)
-
+        child_filters = None
         if self.rollout - 1 == 0:
-            child_base_strategy.filters = self._initialize_filter_state_from_prefix(
-                child_eval_prefix,
-                child_base_strategy.filters,
-            )
-        # also make sure the candidate generator sees those filters
-        if hasattr(child_base_strategy.candidate_generator, "filters") and child_base_strategy.filters is not None:
-            child_base_strategy.filters = list(child_base_strategy.filters)
+            # Build the candidate generator with the initialized filters, so that it skips blocked qubits.
+            child_filters = self._initialize_filter_state_from_prefix(child_eval_prefix, self.base_strategy.filters)
+        child_base_strategy = _create_fresh_rollout_strategy(self.base_strategy, child_filters)
 
         return EliminationStrategy(
             termination_criterion=self.base_strategy.termination_criterion,

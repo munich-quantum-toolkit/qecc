@@ -116,9 +116,9 @@ def _brute(circ: Circuit, state: CSSState, t: int) -> dict[int, int]:
         )
         cnt = 0
         for c in combos:
-            x = np.bitwise_xor.reduce(keys[list(c), 0])  # ty: ignore[no-matching-overload]  (numpy stub gap)
-            z = np.bitwise_xor.reduce(keys[list(c), 1])  # ty: ignore[no-matching-overload]  (numpy stub gap)
-            sig = np.bitwise_xor.reduce(keys[list(c), 2])  # ty: ignore[no-matching-overload]  (numpy stub gap)
+            x = np.bitwise_xor.reduce(keys[list(c), 0])
+            z = np.bitwise_xor.reduce(keys[list(c), 1])
+            sig = np.bitwise_xor.reduce(keys[list(c), 2])
             if sig == 0 and (wx[int(x)] > s or wz[int(z)] > s):
                 cnt += 1
         out[s] = cnt
@@ -372,8 +372,8 @@ def test_collected_triples_fail(bare17) -> None:
     for x, z, r in zip(rep.failing_x, rep.failing_z, rep.failing_reps, strict=True):
         if len(r) == 3:
             idx = list(r)
-            assert np.bitwise_xor.reduce(kc[idx]) == 0  # ty: ignore[no-matching-overload]  (numpy stub gap)
-            assert (int(np.bitwise_xor.reduce(kx[idx])), int(np.bitwise_xor.reduce(kz[idx]))) == (x, z)  # ty: ignore[no-matching-overload]  (numpy stub gap)
+            assert np.bitwise_xor.reduce(kc[idx]) == 0
+            assert (int(np.bitwise_xor.reduce(kx[idx])), int(np.bitwise_xor.reduce(kz[idx]))) == (x, z)
             n += 1
     assert n > 0
 
@@ -398,7 +398,7 @@ def test_leader_levels_match_all_supports() -> None:
         best = {0: 0}
         for w in range(1, t + 1):
             for supp in itertools.combinations(range(n), w):
-                best.setdefault(int(np.bitwise_xor.reduce(cols[list(supp)])), w)  # ty: ignore[no-matching-overload]  (numpy stub gap)
+                best.setdefault(int(np.bitwise_xor.reduce(cols[list(supp)])), w)
         lw = leader_weights(h, t)
         probe = np.array(sorted(best) + [int(x) for x in rng.integers(0, 1 << r, 200)], dtype=np.int64)
         exp = np.array([best.get(int(x), t + 1) for x in probe])

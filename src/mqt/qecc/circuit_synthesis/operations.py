@@ -561,14 +561,19 @@ class CNOT(TableauOperation):
         return out
 
     def apply_check_matrix(self, check_matrix: CheckMatrix, inplace: bool = False) -> CheckMatrix:
-        """Apply the operation to a CSS check matrix.
+        """Add the control column of a CSS check matrix to its target column.
+
+        This is the action of the CNOT on an X-type check matrix. The method applies it
+        for every check matrix and ignores whether it is X-type or Z-type. On a Z-type check
+        matrix, the CNOT adds the target column to the control column instead, so callers
+        that work with a Z-type check matrix apply ``CNOT(target, control)``.
 
         Args:
             check_matrix: The CSS check matrix to apply the operation to.
             inplace: If True, modifies the check matrix in place. If False, returns a new check matrix.
 
         Returns:
-            The resulting CSS check matrix after applying the operation.
+            The check matrix with the control column added to the target column.
         """
         out = check_matrix if inplace else check_matrix.copy()
         out.matrix[:, self.target] ^= out.matrix[:, self.control]

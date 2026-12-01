@@ -27,7 +27,6 @@ from .cliffords import (
 )
 from .graphs import _colored_graph_isomorphism
 from .invariants import (
-    _preserved_distance,
     _preserved_k,
     _preserved_n,
     _reduce_stabilizer_generators,
@@ -65,6 +64,10 @@ def are_local_clifford_equivalent(code1: StabilizerCode, code2: StabilizerCode) 
     Returns:
         The single-qubit Clifford operations mapping ``code1`` to ``code2``,
         or ``None`` if no such operations exist.  Entry ``i`` acts on qubit ``i``.
+        Each entry is one of ``"I"``, ``"H"``, ``"S"``, ``"HS"``, ``"SH"`` and ``"HSH"``.
+        An entry is an operator product, so its rightmost gate acts first: ``"SH"`` is the
+        circuit ``H`` followed by ``S``.  The operations map the stabilizer group of ``code1``
+        to the stabilizer group of ``code2`` only up to the signs of the stabilizers.
     """
     code1 = _reduce_stabilizer_generators(code1)
     code2 = _reduce_stabilizer_generators(code2)
@@ -73,7 +76,6 @@ def are_local_clifford_equivalent(code1: StabilizerCode, code2: StabilizerCode) 
     cheap_invariants = (
         _preserved_n,
         _preserved_k,
-        _preserved_distance,
     )
 
     if not all(invariant(code1, code2) for invariant in cheap_invariants):
