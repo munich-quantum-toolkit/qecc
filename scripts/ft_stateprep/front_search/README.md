@@ -50,8 +50,10 @@ circuits.
   first, in the order of the code's check matrices. The ancilla qubits follow.
   The circuits are in stim format only, because the parities of the `DETECTOR`
   instructions cannot be written in OpenQASM.
+
 - `codes/<code>.json`: the code's check matrices `Hx` and `Hz`, its logical
   operators `Lx` and `Lz`, its length `n` and its distance `d`.
+
 - `index.csv`: one row per circuit, with these columns:
 
   | Column         | Meaning                                       |
