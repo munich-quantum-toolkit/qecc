@@ -101,7 +101,7 @@ jobs:
             }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-python-tests)
-              && 'python-tests,python-coverage,' || ''
+              && 'python-tests, python-coverage,' || ''
             }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-python-linter)
@@ -109,6 +109,6 @@ jobs:
             }}
             ${{
               !fromJSON(needs.change-detection.outputs.run-cd)
-              && 'packaging' || ''
+              && 'packaging,' || ''
             }}
           jobs: ${{ toJSON(needs) }}
