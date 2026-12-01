@@ -13,6 +13,8 @@ requires = [ "uv-build>=0.13,<0.14" ]
 [project]
 name = "mqt-qecc"
 version = "2.0.1.dev0"
+import-names = [ "mqt.qecc" ]
+import-namespaces = [ "mqt" ]
 description = "MQT QECC - Tools for Quantum Error Correcting Codes"
 readme = "README.md"
 keywords = [ "error-correction", "MaxSAT", "MQT", "QLDPC", "quantum-computing" ]
