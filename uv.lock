@@ -1667,6 +1667,18 @@ wheels = [
 ]
 
 [[package]]
+name = "mqt-nox"
+version = "1.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "nox" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b8/db/b4614be9b71fd59241b11965039c269b68e436fc367ba7056dc021da4ac9/mqt_nox-1.0.2.tar.gz", hash = "sha256:bc5e41bc3a196e70d0c1d504eeb68ca4050dd86aec7f0668967b058a5b2d57a6", size = 14847, upload-time = "2026-11-30T15:08:56.771Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fb/41/24393f6006e3fe459081e8cafe1ca4448a7d834f95e7ad9f166ee8c67e92/mqt_nox-1.0.2-py3-none-any.whl", hash = "sha256:1991ad8d9ebbd3cba7ee55fdcce11449a7cf1ca53c663a4c67369b1572300016", size = 11233, upload-time = "2026-11-30T15:08:55.704Z" },
+]
+
+[[package]]
 name = "mqt-qecc"
 version = "2.0.1.dev0"
 source = { editable = "." }
@@ -1700,6 +1712,7 @@ qsample = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "mqt-nox" },
     { name = "nox" },
     { name = "pytest" },
     { name = "pytest-console-scripts" },
@@ -1769,7 +1782,8 @@ provides-extras = ["qsample"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "nox", specifier = ">=2025.11.12" },
+    { name = "mqt-nox", specifier = "~=1.0.2" },
+    { name = "nox", specifier = ">=2026.10.20" },
     { name = "pytest", specifier = ">=9.0.1" },
     { name = "pytest-console-scripts", specifier = ">=1.4.1" },
     { name = "pytest-cov", specifier = ">=7.1" },
