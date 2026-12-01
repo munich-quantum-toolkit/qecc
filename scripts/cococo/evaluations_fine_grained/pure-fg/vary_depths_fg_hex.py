@@ -47,6 +47,8 @@ layout = dict(enumerate(data_qubit_locs))
 assert q == len(data_qubit_locs), "given q does not coincide with your chosen layout"
 
 sigma = 1
+# the analysis below expects exactly one fine-grained schedule per circuit
+assert sigma == 1, "sigma > 1 would store several schedules per circuit"
 n_circ = 10
 
 gates_list = [320, 640, 1280, 2560]
@@ -108,7 +110,6 @@ for num_gates in gates_list:
     print("num_gates: ", num_gates)
     results_temp_st = []
     results_temp_opt = []
-    histories_temp_opt = []
     layers_temp = []
     for circ in terminal_pairs_list:
         temp_circuit = circ[:num_gates]  # cut off the gates
@@ -135,8 +136,6 @@ for num_gates in gates_list:
         layers_temp.append(layers.copy())
 
         # opt
-        schedule_list_opt_temp = []
-        history_temp = []
         for n_j in range(sigma):
             print(f"-----sigma run ={n_j}-----")
             quilt = utils.TeleportationRouter(
@@ -161,9 +160,6 @@ for num_gates in gates_list:
             print("fine grained depth: ", len(fine_routes))
             results_temp_opt.append(fine_routes)
 
-        results_temp_opt.append(schedule_list_opt_temp)
-        histories_temp_opt.append(history_temp)
-
     results_list_st.append(results_temp_st)
     results_list_opt.append(results_temp_opt)
     layers_tot.append(layers_temp)
@@ -186,13 +182,13 @@ with pathlib.Path(path).open("rb") as f:
 # compute mean and std of standard approach
 depths_st = [[len(el) for el in sublist] for sublist in results_list_st]
 depths_mean_st = [np.mean(lst) for lst in depths_st]
-depths_std_st = [np.std(lst) for lst in depths_st]
+depths_std_st = [np.std(lst, ddof=1) for lst in depths_st]
 print("depths_mean_st", depths_mean_st)
 
 # logical
 depths_log = [[len(el) for el in sublist] for sublist in layers_tot]
 depths_mean_log = [np.mean(lst) for lst in depths_log]
-depths_std_log = [np.std(lst) for lst in depths_log]
+depths_std_log = [np.std(lst, ddof=1) for lst in depths_log]
 
 print("depths_mean_log", depths_mean_log)
 
@@ -204,7 +200,7 @@ labels = [f"({g},\n {d})" for g, d in zip(gates_list, depths_list, strict=False)
 # the routine is deterministic, so there is one schedule per circuit (no sigma runs)
 depths_opt = [[len(routes) for routes in sublist] for sublist in results_list_opt]
 depths_mean_opt = [np.mean(lst) for lst in depths_opt]
-depths_std_opt = [np.std(lst) for lst in depths_opt]
+depths_std_opt = [np.std(lst, ddof=1) for lst in depths_opt]
 print("depths_mean_opt", depths_mean_opt)
 
 # figsize
@@ -258,17 +254,18 @@ plt.clf()
 # plot improvement d opt - c / d st -c
 improvements_mean = []
 improvements_std = []
-for lst_opt, lst_st, c_list in zip(depths_opt, depths_st, depths_log, strict=False):
+for lst_opt, lst_st, c_list in zip(depths_opt, depths_st, depths_log, strict=True):
     temp = []
-    for el_opt, el_st, c in zip(lst_opt, lst_st, c_list, strict=False):
+    for el_opt, el_st, c in zip(lst_opt, lst_st, c_list, strict=True):
         denominator = el_st - c
         if denominator != 0:
             temp.append((el_opt - c) / denominator)
         else:
             temp.append(np.nan)
     print("improvements temp", temp)
-    improvements_mean.append(np.mean(temp))
-    improvements_std.append(np.std(temp))
+    # nan marks circuits with d_st == c; leave them out instead of turning the mean into nan
+    improvements_mean.append(np.nanmean(temp))
+    improvements_std.append(np.nanstd(temp, ddof=1))
 
 plt.figure(figsize=size)
 plt.errorbar(gates_list, improvements_mean, yerr=improvements_std, fmt=".-", capsize=3)
@@ -286,11 +283,11 @@ plt.clf()
 # plot absolute differences
 diff_opt_mean = []
 diff_opt_std = []
-for lst_opt, lst_st in zip(depths_opt, depths_st, strict=False):
-    differences = [el_st - el_opt for el_st, el_opt in zip(lst_st, lst_opt, strict=False)]
+for lst_opt, lst_st in zip(depths_opt, depths_st, strict=True):
+    differences = [el_st - el_opt for el_st, el_opt in zip(lst_st, lst_opt, strict=True)]
     print("abs differences", differences)
     diff_opt_mean.append(np.mean(differences))
-    diff_opt_std.append(np.std(differences))
+    diff_opt_std.append(np.std(differences, ddof=1))
 plt.figure(figsize=size)
 plt.errorbar(gates_list, diff_opt_mean, yerr=diff_opt_std, fmt=".-", capsize=3)
 plt.ylabel(r"$\Delta = d_{st} - d_{opt}$")
