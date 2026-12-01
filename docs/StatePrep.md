@@ -274,9 +274,11 @@ The circuits combine three kinds of checks, all used for post-selection:
 - Fast procedures, such as an integer program that chooses the checks, complete
   partial candidates. A final pass removes redundant checks, shares flags
   between checks and reorders gates.
-- Every returned circuit is checked exactly: each set of up to $t$ faults (by
-  default $\lfloor (d-1)/2 \rfloor$, at most 3) is either detected or leaves
-  only correctable errors.
+- Every returned circuit is checked exactly: each set of $s \le t$ faults is
+  either detected or leaves an error of weight at most $s$, up to stabilizers.
+  The default is $t = \lfloor (d-1)/2 \rfloor$, unlike the verification above.
+  The two values differ only for even $d$. The `t` argument sets another value
+  of at most 3.
 
 ### Example
 
