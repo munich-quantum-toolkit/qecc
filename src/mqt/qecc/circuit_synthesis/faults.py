@@ -310,9 +310,9 @@ class PureFaultSet:
         Returns:
             True if every fault anticommutes with at least one generator, False otherwise
         """
-        return bool(np.all(np.any(stabs @ self.faults.T % 2, axis=1)))
+        return self.get_undetectable_faults_idx(stabs).size == 0
 
-    def get_undetectable_faults_idx(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.int8]:
+    def get_undetectable_faults_idx(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.intp]:
         """Return indices of faults that are not detectable by the given stabilizers.
 
         Args:
@@ -321,7 +321,7 @@ class PureFaultSet:
         Returns:
             Indices of faults that commute with all generators.
         """
-        return np.where(np.all(stabs @ self.faults.T % 2 == 0, axis=0))[0].astype(np.int8)
+        return np.flatnonzero(np.all(stabs @ self.faults.T % 2 == 0, axis=0))
 
     def get_undetectable_faults(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.int8]:
         """Return faults that are not detectable by the given stabilizers.
