@@ -26,7 +26,8 @@ nox.needs_version = ">=2026.10.20"
 nox.options.default_venv_backend = "uv"
 
 
-PYTHON_ALL_VERSIONS = ["3.11", "3.12", "3.13", "3.14"]
+PYPROJECT = nox.project.load_toml("pyproject.toml")
+PYTHON_VERSIONS = nox.project.python_versions(PYPROJECT)
 
 if os.environ.get("CI", None):
     nox.options.error_on_missing_interpreters = True
@@ -38,7 +39,7 @@ def lint(session: nox.Session) -> None:
     mqt.nox.lint(session)
 
 
-@nox.session(python=PYTHON_ALL_VERSIONS, reuse_venv=True, default=True)
+@nox.session(python=PYTHON_VERSIONS, reuse_venv=True, default=True)
 def tests(session: nox.Session) -> None:
     """Run the test suite."""
     if "--cov" in session.posargs:
@@ -46,7 +47,7 @@ def tests(session: nox.Session) -> None:
     mqt.nox.tests(session)
 
 
-@nox.session(python=PYTHON_ALL_VERSIONS, reuse_venv=True, venv_backend="uv", default=True)
+@nox.session(python=PYTHON_VERSIONS, reuse_venv=True, venv_backend="uv", default=True)
 def minimums(session: nox.Session) -> None:
     """Test the minimum versions of dependencies."""
     if "--cov" in session.posargs:
