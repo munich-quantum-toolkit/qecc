@@ -17,20 +17,14 @@
 
 from __future__ import annotations
 
-import os
-
 import mqt.nox
 import nox
 
 nox.needs_version = ">=2026.10.20"
 nox.options.default_venv_backend = "uv"
 
-
 PYPROJECT = nox.project.load_toml("pyproject.toml")
 PYTHON_VERSIONS = nox.project.python_versions(PYPROJECT)
-
-if os.environ.get("CI", None):
-    nox.options.error_on_missing_interpreters = True
 
 
 @nox.session(reuse_venv=True, default=True)
