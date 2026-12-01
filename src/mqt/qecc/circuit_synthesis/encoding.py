@@ -339,10 +339,19 @@ def synthesize_encoding_circuit(
 
     Returns:
         A CliffordIsometry that implements the encoding circuit for the given stabilizer code.
+
+    Raises:
+        ValueError: If a fixed logical qubit index is not the index of a logical pair of ``code``, if a fixed state is
+            not ``'0'`` or ``'+'``, or if the general (non-CNOT) path gets a code with fewer than ``k`` pairs of
+            logical operators. The general path does not compute missing logical operators.
     """
+    num_logical_pairs = code.x_logicals.num_rows()
     if fixed_logical_qubits:
-        if not all(0 <= q < code.k and z in {"0", "+"} for q, z in fixed_logical_qubits.items()):
-            msg = "Fixed logical qubit indices must be in the range [0, k-1] and states must be '0' or '+'."
+        if not all(0 <= q < num_logical_pairs and z in {"0", "+"} for q, z in fixed_logical_qubits.items()):
+            msg = (
+                f"Fixed logical qubit indices must be in the range [0, {num_logical_pairs - 1}] (the logical pairs "
+                "of the code) and states must be '0' or '+'."
+            )
             raise ValueError(msg)
 
         additional_x_checks = sorted(q for q, z in fixed_logical_qubits.items() if z == "+")
@@ -371,6 +380,13 @@ def synthesize_encoding_circuit(
     assert isinstance(config, SynthesisConfig) or config is None, (
         "A SynthesisConfig must be provided when use_cnots_if_css is False."
     )
+
+    if num_logical_pairs < code.k:
+        msg = (
+            f"The general encoder synthesis needs all {code.k} pairs of logical operators, but the code lists "
+            f"{num_logical_pairs}."
+        )
+        raise ValueError(msg)
 
     # A code may list dependent generators, but the general path pairs every generator with a
     # destabilizer and an initialized qubit, which needs an independent set. `StabilizerCode`
@@ -550,9 +566,9 @@ def _remove_redundant_stabilizers(checks: CheckMatrix) -> CheckMatrix:
     rnk = mod2.rank(checks.matrix)
     if rnk == checks.num_rows():
         return checks
-    independent_checks = np.array([checks.matrix[0]])
-    prev_rnk = 1
-    for row in checks.matrix[1:]:
+    independent_checks = np.zeros((0, checks.num_qubits()), dtype=checks.matrix.dtype)
+    prev_rnk = 0
+    for row in checks.matrix:
         stacked = np.vstack((independent_checks, row))
         new_rnk = mod2.rank(stacked)
         if new_rnk > prev_rnk:

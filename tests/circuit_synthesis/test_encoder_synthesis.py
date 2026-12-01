@@ -215,6 +215,17 @@ def test_css_encoding_dependent_checks(use_cnots_if_css: bool) -> None:
     assert encoder.get_code().is_equivalent(code)
 
 
+def test_css_encoding_zero_check() -> None:
+    """Check that a zero row in front of the check matrices does not remove the other checks from the encoder."""
+    steane = CSSCode.from_code_name("steane")
+    zero = np.zeros((1, steane.n), dtype=np.int8)
+    code = CSSCode(np.vstack((zero, steane.Hx)), np.vstack((zero, steane.Hz)), distance=3)
+    encoder = synthesize_encoding_circuit(code)
+
+    assert encoder.num_inputs() == code.k
+    assert encoder.get_code().equal_stabilizer_group(code)
+
+
 @pytest.mark.parametrize("synthesize", [gate_optimal_encoding_circuit, depth_optimal_encoding_circuit])
 def test_optimal_css_encoding_dependent_checks(synthesize: Callable[..., CNOTCircuit | None]) -> None:
     """Check that the exact CSS encoders give a circuit for the code when the checks are dependent."""
@@ -256,6 +267,20 @@ def test_encoding_dependent_generators_fixed_logical() -> None:
 
     assert encoder.num_qubits() == code.n
     assert encoder.num_inputs() == code.k - 1
+
+
+def test_encoding_partial_logicals_general_path() -> None:
+    """Check that the general path rejects a code that lists fewer logical pairs than k.
+
+    `StabilizerCode` accepts fewer logical pairs than k. Here k = 2 and the code lists one pair.
+    """
+    code = StabilizerCode(["XXII", "ZZII"], x_logicals=["IIXI"], z_logicals=["IIZI"])
+    assert code.k == 2
+
+    with pytest.raises(ValueError, match="needs all 2 pairs of logical operators"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False)
+    with pytest.raises(ValueError, match="Fixed logical qubit indices"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False, fixed_logical_qubits={1: "0"})
 
 
 @pytest.mark.parametrize("code_fixture", ["non_css_5_qubit", "non_css_8_qubit"])
