@@ -6,12 +6,15 @@
 # Licensed under the MIT License
 
 [build-system]
-build-backend = "hatchling.build"
-requires = [ "hatch-vcs>=0.4", "hatchling>=1.27" ]
+build-backend = "uv_build"
+requires = [ "uv-build>=0.13,<0.14" ]
 
 
 [project]
 name = "mqt-qecc"
+version = "2.1.0.dev0"
+import-names = [ "mqt.qecc" ]
+import-namespaces = [ "mqt" ]
 description = "MQT QECC - Tools for Quantum Error Correcting Codes"
 readme = "README.md"
 keywords = [ "error-correction", "MaxSAT", "MQT", "QLDPC", "quantum-computing" ]
@@ -37,7 +40,6 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Quantum Computing",
   "Typing :: Typed",
 ]
-dynamic = [ "version" ]
 dependencies = [
   "bposd>=1.6",
   "ldpc>=2.3.10",
@@ -64,6 +66,7 @@ dependencies = [
   "scipy>=1.16.1; python_version>='3.14'",
   "sinter>=1.14",
   "stim>=1.14",
+  "stim>=1.16; python_version>='3.13' and sys_platform=='win32'",
   "tqdm>=4.66.2",
   "z3-solver>=4.15.3",
 ]
@@ -112,14 +115,14 @@ Discussions = "https://github.com/munich-quantum-toolkit/qecc/discussions"
 [dependency-groups]
 dev = [
   { include-group = "test" },
-  "nox>=2025.11.12",
+  "mqt-nox~=1.0.2",
+  "nox>=2026.10.20",
 ]
 test = [
   "pytest>=9.0.1",
   "pytest-console-scripts>=1.4.1",
   "pytest-cov>=7.1",
   "pytest-mock>=3.14",
-  "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.8",
 ]
 docs = [
@@ -137,16 +140,6 @@ docs = [
 ]
 
 
-[tool.hatch.version]
-source = "vcs"
-
-[tool.hatch.build.hooks.vcs]
-version-file = "src/mqt/qecc/_version.py"
-
-[tool.hatch.build.targets.wheel]
-packages = [ "src/mqt" ]
-
-
 [tool.uv]
 required-version = ">=0.13.4"
 environments = [
@@ -157,6 +150,10 @@ environments = [
 
 [tool.uv.sources]
 mqt-qecc = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "mqt.qecc"
+source-exclude = [ "/src/mqt/qecc/_version.py" ]
 
 
 [tool.ruff]
@@ -250,8 +247,22 @@ PC170 = "We do not use rST files anymore"
 
 
 [tool.check-sdist]
-sdist-only = [
-  "src/mqt/qecc/_version.py",
+sdist-only = [ "pyproject.toml.orig" ]
+git-only = [
+  "docs/*",
+  "examples/*",
+  "scripts/*",
+  "tests/*",
+  ".editorconfig",
+  ".git_archival.txt",
+  ".gitattributes",
+  ".gitignore",
+  ".license-tools-config.json",
+  ".readthedocs.yaml",
+  ".rumdl.toml",
+  "AGENTS.md",
+  "sitecustomize.py",
+  "uv.lock",
 ]
 
 
@@ -310,8 +321,6 @@ strict = true
 testpaths = [ "tests" ]
 
 
-[tool.coverage]
-
 [tool.coverage.run]
 source = [ "mqt.qecc" ]
 parallel = true
@@ -321,6 +330,7 @@ disable_warnings = [
 core = "sysmon"
 
 [tool.coverage.report]
+precision = 1
 exclude_also = [
   "@overload",                 # Overloads are only for static typing
   '\.\.\.',
@@ -329,3 +339,5 @@ exclude_also = [
   "raise AssertionError",
   "raise NotImplementedError",
 ]
+skip_empty = true
+show_missing = true

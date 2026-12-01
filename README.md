@@ -105,7 +105,7 @@ To support this endeavor, please consider:
   requests
 - Citing the MQT in your publications (see [Cite This](#cite-this))
 - Citing our research in your publications (see
-  [References](https://mqt.readthedocs.io/projects/qecc/en/latest/references.html))
+  [References](https://mqt.readthedocs.io/projects/qecc/latest/references.html))
 - Using the MQT in research and teaching, and sharing feedback and use cases
 
 ## Getting Started

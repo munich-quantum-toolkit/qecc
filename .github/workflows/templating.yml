@@ -25,8 +25,6 @@ jobs:
           permission-contents: write # Needed to push the templating branch
           permission-pull-requests: write # Needed to open the templating pull request
       - uses: munich-quantum-toolkit/templates@a0f93d5fad788ca615e2b36043846fe3f200b9be # v1.7.0
-        env:
-          PREK_SKIP: ty
         with:
           token: ${{ steps.create-token.outputs.token }}
           name: QECC
