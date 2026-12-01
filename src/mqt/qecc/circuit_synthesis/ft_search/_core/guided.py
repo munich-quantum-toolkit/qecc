@@ -182,8 +182,8 @@ def cancel_reference(before: Circuit, spec: BlockSpec, state: CSSState, t: int) 
     lw = leader_weights(stab, t + 1)
     cw, cm = _pack(stab.T), _pack(np.asarray(spec.checks, dtype=np.uint8).T % 2)
     rows = [np.nonzero(e)[0] for e in err]
-    ws = np.array([int(np.bitwise_xor.reduce(cw[r])) if len(r) else 0 for r in rows], dtype=np.int64)
-    ms = np.array([int(np.bitwise_xor.reduce(cm[r])) if len(r) else 0 for r in rows], dtype=np.int64)
+    ws = np.array([int(np.bitwise_xor.reduce(cw[r], keepdims=True)[0]) if len(r) else 0 for r in rows], dtype=np.int64)
+    ms = np.array([int(np.bitwise_xor.reduce(cm[r], keepdims=True)[0]) if len(r) else 0 for r in rows], dtype=np.int64)
     det = (tab.flips.astype(np.int64) @ before.detector_matrix().T.astype(np.int64)) % 2  # detector bits per fault
     flips = [bytes(f) if f.any() else b"" for f in det.astype(np.uint8)]
     one: dict = {}

@@ -109,7 +109,7 @@ def _targets(basis: np.ndarray, fails: list[tuple[int, int]], t: int) -> np.ndar
     for f, sv in fails:
         for k in range(t - sv + 1):
             for c in itertools.combinations(range(basis.shape[1]), k):
-                x = f ^ (int(np.bitwise_xor.reduce(cols[list(c)])) if c else 0)
+                x = f ^ (int(np.bitwise_xor.reduce(cols[list(c)], keepdims=True)[0]) if c else 0)
                 if x and lw[f] > sv + k:
                     tg.add(x)
     return np.array(sorted(tg), dtype=np.int64)
