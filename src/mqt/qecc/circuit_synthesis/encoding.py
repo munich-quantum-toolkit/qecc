@@ -141,7 +141,7 @@ def gate_optimal_encoding_circuit(
         max_timeout: The maximum time to spend on the synthesis.
 
     Returns:
-        The synthesized encoding circuit and the qubits that are used to encode the logical qubits.
+        The encoding circuit, or None if no circuit with at most ``max_gates`` gates was found within the timeout.
     """
     return _optimal_css_encoding_circuit(code, Objective.GATE_COUNT, min_gates, max_gates, min_timeout, max_timeout)
 
@@ -157,13 +157,13 @@ def depth_optimal_encoding_circuit(
 
     Args:
         code: The CSS code to synthesize the encoding circuit for.
-        min_depth: The minimum number of gates to use in the circuit.
-        max_depth: The maximum number of gates to use in the circuit.
+        min_depth: The minimum depth of the circuit.
+        max_depth: The maximum depth of the circuit.
         min_timeout: The minimum time to spend on the synthesis.
         max_timeout: The maximum time to spend on the synthesis.
 
     Returns:
-        The synthesized encoding circuit and the qubits that are used to encode the logical qubits.
+        The encoding circuit, or None if no circuit with depth at most ``max_depth`` was found within the timeout.
     """
     return _optimal_css_encoding_circuit(code, Objective.DEPTH, min_depth, max_depth, min_timeout, max_timeout)
 

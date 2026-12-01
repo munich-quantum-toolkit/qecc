@@ -804,6 +804,7 @@ def compose_cnot_circuits(
     The circuits are composed only along the qubits that are connected by the `wiring` dict.
     All other qubits are assumed to be unconnected.
     If wire is None, then the circuits are simply vertically stacked.
+    The qubit order of the composed circuit is the same as in `circuit_utils.compose_circuits`.
 
     Args:
         circ1: The first CNOT circuit.
@@ -831,6 +832,12 @@ def compose_cnot_circuits(
 
 def compose(enc1: CliffordIsometry, enc2: CliffordIsometry, wiring: dict[int, int] | None = None) -> CliffordIsometry:
     """Compose two isometries to construct new isometry.
+
+    The composed isometry numbers its qubits in this order: first the qubits of `enc1` that
+    `wiring` does not connect, in ascending order; then the qubits of `enc2` that `wiring` does
+    not connect, in ascending order; then the connected qubits, in the order of `wiring`.
+    The function does not return the qubit mappings. To get them, compose the stim circuits of
+    the isometries with `circuit_utils.compose_circuits`, or use `compose_cnot_circuits` for CNOT circuits.
 
     Args:
         enc1: Left isometry (outputs serve as inputs to enc2)

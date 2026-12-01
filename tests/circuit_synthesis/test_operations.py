@@ -466,6 +466,18 @@ def test_cnot_apply_check_matrix_x_type(check_matrix_x: CheckMatrix) -> None:
     assert np.array_equal(result.matrix, expected)
 
 
+def test_cnot_apply_check_matrix_z_type_uses_swapped_cnot() -> None:
+    """Test that a Z-type check matrix gets the X-type column rule, so a Z-type caller applies CNOT(target, control)."""
+    check_matrix = CheckMatrix(np.array([[0, 1]], dtype=np.int8), "Z")  # Z on qubit 1
+
+    # The documented column rule: column 1 += column 0, which leaves Z1 unchanged.
+    assert np.array_equal(CNOT(0, 1).apply_check_matrix(check_matrix).matrix, [[0, 1]])
+
+    # The circuit CNOT 0 1 maps Z1 to Z0 Z1. The swapped operation gives this result.
+    stim_result = stim.Tableau.from_circuit(stim.Circuit("CNOT 0 1"))(stim.PauliString("_Z"))
+    assert np.array_equal(CNOT(1, 0).apply_check_matrix(check_matrix).matrix[0], stim_result.to_numpy()[1])
+
+
 def test_cnot_apply_check_matrix_inplace(check_matrix_x: CheckMatrix) -> None:
     """Test CNOT application to check matrix in-place."""
     original_id = id(check_matrix_x)

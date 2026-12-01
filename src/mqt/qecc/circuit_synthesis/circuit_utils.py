@@ -471,6 +471,10 @@ def compose_circuits(
     All other qubits are assumed to be unconnected.
     If wire is None, then the circuits are simply vertically stacked.
 
+    The composed circuit numbers its qubits in this order: first the qubits of `circ1` that
+    `wiring` does not connect, in ascending order; then the qubits of `circ2` that `wiring` does
+    not connect, in ascending order; then the connected qubits, in the order of `wiring`.
+
     Args:
         circ1: The first stim circuit.
         circ2: The second stim circuit.
@@ -499,8 +503,9 @@ def compose_circuits(
         raise ValueError(msg)
 
     connected = wiring.keys()
-    non_connected_circ1 = set(range(num_qubits1)) - set(connected)
-    non_connected_circ2 = set(range(num_qubits2)) - set(wiring.values())
+    # Sort the qubits, because the iteration order of a set of integers is not always ascending.
+    non_connected_circ1 = sorted(set(range(num_qubits1)) - set(connected))
+    non_connected_circ2 = sorted(set(range(num_qubits2)) - set(wiring.values()))
     # map non-connected of circ1 to the first n_connected qubits
     non_connected_mapping1 = {q: i for i, q in enumerate(non_connected_circ1)}
     # map non-connected of circ 2 to the qubits n_connected...n_connected + len(circ2)-1
