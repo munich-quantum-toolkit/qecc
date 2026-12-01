@@ -6,12 +6,13 @@
 # Licensed under the MIT License
 
 [build-system]
-build-backend = "hatchling.build"
-requires = [ "hatch-vcs>=0.4", "hatchling>=1.27" ]
+build-backend = "uv_build"
+requires = [ "uv-build>=0.13,<0.14" ]
 
 
 [project]
 name = "mqt-qecc"
+version = "2.0.1.dev0"
 description = "MQT QECC - Tools for Quantum Error Correcting Codes"
 readme = "README.md"
 keywords = [ "error-correction", "MaxSAT", "MQT", "QLDPC", "quantum-computing" ]
@@ -37,7 +38,6 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Quantum Computing",
   "Typing :: Typed",
 ]
-dynamic = [ "version" ]
 dependencies = [
   "bposd>=1.6",
   "ldpc>=2.3.10",
@@ -137,16 +137,6 @@ docs = [
 ]
 
 
-[tool.hatch.version]
-source = "vcs"
-
-[tool.hatch.build.hooks.vcs]
-version-file = "src/mqt/qecc/_version.py"
-
-[tool.hatch.build.targets.wheel]
-packages = [ "src/mqt" ]
-
-
 [tool.uv]
 required-version = ">=0.13.4"
 environments = [
@@ -157,6 +147,10 @@ environments = [
 
 [tool.uv.sources]
 mqt-qecc = { workspace = true }
+
+[tool.uv.build-backend]
+module-name = "mqt.qecc"
+source-exclude = [ "/src/mqt/qecc/_version.py" ]
 
 
 [tool.ruff]
@@ -247,12 +241,6 @@ future-annotations = true
 GH200 = "We use Renovate instead of Dependabot"
 PC160 = "We use a mirror of crate-ci/typos"
 PC170 = "We do not use rST files anymore"
-
-
-[tool.check-sdist]
-sdist-only = [
-  "src/mqt/qecc/_version.py",
-]
 
 
 [tool.check-wheel-contents]
