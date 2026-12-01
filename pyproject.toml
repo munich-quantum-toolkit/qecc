@@ -120,7 +120,6 @@ test = [
   "pytest-console-scripts>=1.4.1",
   "pytest-cov>=7.1",
   "pytest-mock>=3.14",
-  "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.8",
 ]
 docs = [
@@ -299,8 +298,6 @@ strict = true
 testpaths = [ "tests" ]
 
 
-[tool.coverage]
-
 [tool.coverage.run]
 source = [ "mqt.qecc" ]
 parallel = true
@@ -310,6 +307,7 @@ disable_warnings = [
 core = "sysmon"
 
 [tool.coverage.report]
+precision = 1
 exclude_also = [
   "@overload",                 # Overloads are only for static typing
   '\.\.\.',
@@ -318,3 +316,5 @@ exclude_also = [
   "raise AssertionError",
   "raise NotImplementedError",
 ]
+skip_empty = true
+show_missing = true
