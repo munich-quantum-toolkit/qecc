@@ -1772,6 +1772,7 @@ requires-dist = [
     { name = "scipy", marker = "python_full_version >= '3.14'", specifier = ">=1.16.1" },
     { name = "sinter", specifier = ">=1.14" },
     { name = "stim", specifier = ">=1.14" },
+    { name = "stim", marker = "python_full_version >= '3.13' and sys_platform == 'win32'", specifier = ">=1.16" },
     { name = "tqdm", specifier = ">=4.66.2" },
     { name = "urllib3", marker = "extra == 'qsample'", specifier = ">=2.3" },
     { name = "z3-solver", specifier = ">=4.15.3" },
