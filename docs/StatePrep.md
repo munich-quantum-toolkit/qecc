@@ -348,7 +348,7 @@ Qsample callbacks can be used to e.g. directly plot the logical error rates.
 
 from qsample import callbacks, noise
 
-from mqt.qecc.circuit_synthesis import NoisyDFTStatePrepSimulator
+from mqt.qecc.circuit_synthesis.simulation_det import NoisyDFTStatePrepSimulator
 
 error_model = noise.E1_1  # depolarizing error model
 err_params = {"q": [1e-4, 5e-4, 1e-3, 5e-3, 1e-2, 5e-2, 1e-1, 5e-1]}

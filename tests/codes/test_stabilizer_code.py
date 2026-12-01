@@ -267,6 +267,17 @@ def test_logical_operator_checks_track_phases() -> None:
     assert not code.is_z_logical("-ZI")
 
 
+def test_logical_operator_checks_match_stored_basis_elements() -> None:
+    """Test that the logical checks match each stored logical operator up to stabilizers, but not their products."""
+    code = StabilizerCode(["XXXX", "ZZZZ"], z_logicals=["ZZII", "IZZI"], x_logicals=["IXXI", "XXII"])
+
+    assert code.is_z_logical("IIZZ")  # ZZII times the stabilizer ZZZZ
+    assert code.is_x_logical("XIIX")  # IXXI times the stabilizer XXXX
+    assert not code.is_z_logical("ZIZI")  # ZZII times IZZI
+    assert not code.is_x_logical("XIXI")  # IXXI times XXII
+    assert not code.is_logical("ZIZI")
+
+
 def test_logical_mapping() -> None:
     """Test the get_logical_mapping method of StabilizerCode."""
     # Define two equivalent codes

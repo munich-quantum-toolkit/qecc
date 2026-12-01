@@ -143,14 +143,36 @@ class StabilizerCode:
         return self.equal_stabilizer_group(other) and self.equal_logical_basis(other)
 
     def is_z_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical Z operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical Z operators up to the stabilizer group.
+
+        The check compares with each element of ``z_logicals`` separately. A product of
+        several stored logical Z operators, such as Z1 * Z2 of a code with k = 2, does
+        not count as a match. Two operators match only if they differ by an element of the
+        signed stabilizer group, so a logical operator with the opposite sign does not match.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``p`` equals an element of ``z_logicals`` up to the stabilizer group.
+        """
         if isinstance(p, str):
             p = Pauli.from_pauli_string(p)
 
         return any(self.stabilizer_equivalent(p, logical) for logical in self.z_logicals)
 
     def is_x_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical X operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical X operators up to the stabilizer group.
+
+        The check compares with each element of ``x_logicals`` separately, as ``is_z_logical``
+        does for ``z_logicals``.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``p`` equals an element of ``x_logicals`` up to the stabilizer group.
+        """
         if isinstance(p, str):
             p = Pauli.from_pauli_string(p)
 
@@ -187,14 +209,24 @@ class StabilizerCode:
         return mapping
 
     def is_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical X or Z operators up to the stabilizer group.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``is_z_logical`` or ``is_x_logical`` is true for ``p``.
+        """
         return self.is_z_logical(p) or self.is_x_logical(p)
 
     def get_syndrome(self, error: Pauli | str) -> npt.NDArray[np.int8]:
         """Compute the syndrome of the error.
 
         Args:
-            error: The error as a pauli string or binary vector.
+            error: The error as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            One bit per stabilizer generator. A bit is 1 if the error anticommutes with the generator.
         """
         if isinstance(error, str):
             error = Pauli.from_pauli_string(error)
