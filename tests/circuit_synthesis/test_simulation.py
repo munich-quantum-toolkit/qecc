@@ -28,6 +28,10 @@ from mqt.qecc.circuit_synthesis import (
 )
 from mqt.qecc.circuit_synthesis.noise import CircuitLevelNoiseIdlingParallel
 
+# Number of shots for the tests that compare a logical error rate with a bound. Each rate is at least 4 times
+# below or above its bound, so 20,000 shots give a false failure with probability below 1e-8 per comparison.
+NUM_SHOTS = 20_000
+
 
 def make_uniform_error_model(p: float) -> CircuitLevelNoiseIdlingParallel:
     """Create a uniform error model."""
@@ -180,12 +184,14 @@ def test_non_ft_sim_zero(steane_code: CSSCode, non_ft_steane_zero: QuantumCircui
     noise = make_uniform_error_model(p)
     lower = 1e-4
     simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=10)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, min_errors=10)
 
     assert p_l - tol > lower
 
     # steane code prep is already FT2 due to error degeneracy.
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -198,11 +204,13 @@ def test_ft_sim_zero(steane_code: CSSCode, ft_steane_zero: QuantumCircuit) -> No
     noise = make_uniform_error_model(p)
     lower = 1e-4
     simulator = VerificationNDFTStatePrepSimulator(ft_steane_zero, steane_code)
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=10)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, at_least_min_errors=False)
 
     assert p_l - tol < lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -216,11 +224,13 @@ def test_non_ft_sim_plus(steane_code: CSSCode, non_ft_steane_plus: QuantumCircui
     simulator = VerificationNDFTStatePrepSimulator(
         non_ft_steane_plus, steane_code, zero_state=False, decoder=steane_lut
     )
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=10)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, min_errors=10)
 
     assert p_l - tol > lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -235,11 +245,13 @@ def test_ft_sim_plus(steane_code: CSSCode, ft_steane_plus: QuantumCircuit, stean
 
     simulator = VerificationNDFTStatePrepSimulator(ft_steane_plus, steane_code, zero_state=False, decoder=steane_lut)
 
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=10)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, at_least_min_errors=False)
 
     assert p_l - tol < lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -257,11 +269,13 @@ def test_naive_verification_circuit_with_flags(
         ft_steane_zero_naive, steane_code, zero_state=True, decoder=steane_lut
     )
 
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=10)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, at_least_min_errors=False)
 
     assert p_l - tol < lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -284,10 +298,12 @@ def test_steane_type_ftsp_trivial(steane_code: CSSCode, non_ft_steane_zero: Quan
         zero_state=True,
     )
 
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=100)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, at_least_min_errors=False)
     assert p_l - tol < lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
@@ -308,10 +324,12 @@ def test_steane_type_ftsp_one_ancilla(steane_code: CSSCode, non_ft_steane_zero: 
         zero_state=True,
     )
 
-    p_l, _, _, _ = simulator.logical_error_rate(noise, min_errors=100)
+    p_l, _, _, _ = simulator.logical_error_rate(noise, shots=NUM_SHOTS, at_least_min_errors=False)
     assert p_l - tol < lower
 
-    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(noise, p, min_errors=10)
+    p_l_correction, _, _, _ = simulator.secondary_logical_error_rate(
+        noise, p, shots=NUM_SHOTS, at_least_min_errors=False
+    )
 
     assert p_l_correction - tol < lower
 
