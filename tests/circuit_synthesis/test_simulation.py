@@ -316,6 +316,33 @@ def test_steane_type_ftsp_one_ancilla(steane_code: CSSCode, non_ft_steane_zero: 
     assert p_l_correction - tol < lower
 
 
+def _steane_zero_with_flipped_pair(steane_code: CSSCode) -> stim.Circuit:
+    """A Steane zero-state preparation plus two extra qubits that are always measured as 1."""
+    circ = heuristic_prep_circuit(steane_code).circ.to_stim_circuit()
+    circ.append("X", [7, 8])
+    circ.append("M", [7, 8])
+    return circ
+
+
+def test_verification_simulator_accepts_on_detector_parity(steane_code: CSSCode) -> None:
+    """With detectors, a shot is accepted if every detector parity is 0, even if single measurements are 1."""
+    with_detector = _steane_zero_with_flipped_pair(steane_code)
+    with_detector.append("DETECTOR", [stim.target_rec(-1), stim.target_rec(-2)])
+    simulator = VerificationNDFTStatePrepSimulator(with_detector, steane_code)
+    _, accepted, errors, _ = simulator.logical_error_rate(
+        make_uniform_error_model(0.0), shots=100, shots_per_batch=100, at_least_min_errors=False
+    )
+    assert accepted == 1.0  # ruff: ignore[float-equality-comparison]  (no noise: every parity is 0)
+    assert errors == 0
+
+    without_detector = _steane_zero_with_flipped_pair(steane_code)
+    simulator = VerificationNDFTStatePrepSimulator(without_detector, steane_code)
+    _, accepted, _, _ = simulator.logical_error_rate(
+        make_uniform_error_model(0.0), shots=100, shots_per_batch=100, at_least_min_errors=False
+    )
+    assert accepted == 0.0  # ruff: ignore[float-equality-comparison]  (every shot measures a 1)
+
+
 def test_batched_statistics_report_the_sampled_shots(steane_code: CSSCode, non_ft_steane_zero: QuantumCircuit) -> None:
     """Without at_least_min_errors, 3 batches of 100 shots are 300 shots."""
     simulator = VerificationNDFTStatePrepSimulator(non_ft_steane_zero, steane_code)
