@@ -43,48 +43,30 @@ See the [uv documentation][uv] for more information.
 
 :::::
 
-::::::{tab-set}
-:sync-group: installer
-
-:::::{tab-item} {code}`uv` _(recommended)_
-:sync: uv
+Install the package in an active Python virtual environment.
 
 ::::{tab-set}
+:sync-group: installer
 
-:::{tab-item} Linux and macOS
+:::{tab-item} {code}`uv` _(recommended)_
+:sync: uv
 
 ```console
-uv venv
-source .venv/bin/activate
 uv pip install mqt.qecc
 ```
 
 :::
 
-:::{tab-item} Windows (PowerShell)
-
-```console
-uv venv
-.\.venv\Scripts\Activate.ps1
-uv pip install mqt.qecc
-```
-
-:::
-
-::::
-
-:::::
-
-:::::{tab-item} {code}`pip`
+:::{tab-item} {code}`pip`
 :sync: pip
 
 ```console
 python -m pip install mqt.qecc
 ```
 
-:::::
+:::
 
-::::::
+::::
 
 Verify the installation:
 
@@ -280,6 +262,7 @@ guidelines and workflows, see {doc}`contributing`.
    ```
 
 <!-- Links -->
+
 [nox]: <https://nox.thea.codes/en/stable/>
 [prek]: <https://prek.j178.dev>
 [uv]: <https://docs.astral.sh/uv/>
