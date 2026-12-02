@@ -42,16 +42,21 @@ if TYPE_CHECKING:
 
 
 @pytest.mark.parametrize(
-    ("fixture_name", "expected_gates"),
+    ("fixture_name", "expected_gates", "expected_depth"),
     [
-        ("zero_state", 0),
-        ("plus_state", 1),
-        ("bell_state", 2),
-        ("ghz_state", 3),
+        ("zero_state", 0, 0),
+        ("plus_state", 1, 1),
+        ("bell_state", 2, 2),
+        ("ghz_state", 3, 3),
     ],
 )
-def test_stabilizer_state_gate_count(fixture_name: str, expected_gates: int, request: pytest.FixtureRequest) -> None:
-    """Test stabilizer state preparation with optimal gate count."""
+def test_stabilizer_state_gate_count(
+    fixture_name: str, expected_gates: int, expected_depth: int, request: pytest.FixtureRequest
+) -> None:
+    """Test stabilizer state preparation with optimal gate count.
+
+    The depth counts single-qubit gates too, as for the depth objective.
+    """
     stabilizers, _x_logicals, _z_logicals = request.getfixturevalue(fixture_name)
 
     result = synthesize_isometry_exact(
@@ -65,6 +70,7 @@ def test_stabilizer_state_gate_count(fixture_name: str, expected_gates: int, req
     assert result.status == SynthesisStatus.SUCCESS
     assert result.circuit is not None
     assert result.gate_count == expected_gates
+    assert result.depth == expected_depth
     assert result.verified is True
     assert verify_stabilizer_state(result.circuit, stabilizers)
 
