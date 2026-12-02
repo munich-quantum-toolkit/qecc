@@ -441,7 +441,9 @@ def test_gottesman_encoding_anticommuting(generators: list[str]) -> None:
 def test_depth_optimal_encoding_non_css_consistent(code_fixture: str, request) -> None:  # type: ignore[no-untyped-def]
     """Check that `depth_optimal_encoding_circuit_non_css` returns a valid circuit with the correct stabilizers."""
     code = request.getfixturevalue(code_fixture)
-    result = depth_optimal_encoding_circuit_non_css(code, max_depth=8)
+    # The optimal depth is 5. Starting at depth 5 skips the costly proofs that depths 1 to 4 are unsatisfiable.
+    # `test_depth_optimal_encoding_non_css_edge_cases` covers the unsatisfiable result.
+    result = depth_optimal_encoding_circuit_non_css(code, max_depth=8, min_depth=5)
     assert result != "UNSAT"
     assert not isinstance(result, str)
     encoder = result
