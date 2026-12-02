@@ -718,14 +718,15 @@ def _qubits_used_after_measurement(circ: QuantumCircuit) -> set[int]:
     return reused
 
 
-def test_naive_verification_repeats_each_generator_t_times(color_code_d5_sp: FaultyStatePrepCircuit) -> None:
+def test_naive_verification_repeats_each_generator_t_times(cc_4_8_8_code: CSSCode) -> None:
     """For a code with t=2, the naive verification measures every stabilizer generator twice."""
-    assert color_code_d5_sp.max_x_errors == 2
-    assert color_code_d5_sp.max_z_errors == 2
-    state_code = color_code_d5_sp.circ.get_code()
+    sp_circ = heuristic_prep_circuit(cc_4_8_8_code)
+    assert sp_circ.max_x_errors == 2
+    assert sp_circ.max_z_errors == 2
+    state_code = sp_circ.circ.get_code()
     assert state_code.Hx is not None
     assert state_code.Hz is not None
-    circ = naive_verification_circuit(color_code_d5_sp, flag_first_layer=False)
+    circ = naive_verification_circuit(sp_circ, flag_first_layer=False)
     assert _register_size(circ, "z_anc") == 2 * state_code.Hz.shape[0]
     assert _register_size(circ, "x_anc") == 2 * state_code.Hx.shape[0]
 

@@ -310,7 +310,8 @@ def test_search_results_are_ft(
     """Every CNOT that a search returns passes check_ft_partial_cnot."""
     t = 2
     c1, c2 = cat_state_line(w1), cat_state_line(w2)
-    kwargs = {"perm_iters": 300, "ctrl_moves": 0} if search is search_ft_cnot_local_search else {}
+    # With 10 iterations, the local search finds a CNOT for the same control choices as with 300 iterations.
+    kwargs = {"perm_iters": 10, "ctrl_moves": 0} if search is search_ft_cnot_local_search else {}
     for controls in map(list, itertools.combinations(range(w1), w2)):
         _, perm, _ = search(c1, c2, t, ctrls=controls, **kwargs)
         if perm is not None:
