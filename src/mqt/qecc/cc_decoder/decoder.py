@@ -227,7 +227,7 @@ def simulate_error_rate(code: ColorCode, error_rate: float, nr_sims: int, solver
         error = rng.choice([0, 1], size=code.n, p=[1 - error_rate, error_rate])
 
         # get syndrome
-        syndrome = code.get_syndrome(error)
+        syndrome = code.get_binary_syndrome(error)
         lights = [bool(b) for b in syndrome]
 
         # compute estimate

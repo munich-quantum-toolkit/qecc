@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 
 from mqt.qecc.cc_decoder import HexagonalColorCode, cli, code_from_string, decoder
@@ -72,6 +73,31 @@ def test_hex_layout(code: HexagonalColorCode, distance: int) -> None:
     assert len(code.L) == 1
     assert code.H.shape == (distance, 7)
     assert code.distance == distance
+
+
+def test_color_code_syndromes(d3_hexcode: HexagonalColorCode) -> None:
+    """get_syndrome takes a Pauli string, as for every stabilizer code, and get_binary_syndrome a binary vector.
+
+    The generators list the X checks first, and the X checks detect a Z error.
+    """
+    error = np.zeros(d3_hexcode.n, dtype=np.int8)
+    error[0] = 1
+    binary_syndrome = d3_hexcode.get_binary_syndrome(error)
+    syndrome = d3_hexcode.get_syndrome("Z" + "I" * (d3_hexcode.n - 1))
+
+    num_faces = d3_hexcode.H.shape[0]
+    assert syndrome.shape == (2 * num_faces,)
+    assert np.array_equal(syndrome[:num_faces], binary_syndrome)
+    assert not syndrome[num_faces:].any()
+
+
+def test_color_code_binary_get_syndrome_is_deprecated(d3_hexcode: HexagonalColorCode) -> None:
+    """A binary vector still works with get_syndrome, but gives a DeprecationWarning."""
+    error = np.zeros(d3_hexcode.n, dtype=np.int8)
+    error[0] = 1
+    with pytest.warns(DeprecationWarning, match="Use get_binary_syndrome instead"):
+        syndrome = d3_hexcode.get_syndrome(error)
+    assert np.array_equal(syndrome, d3_hexcode.get_binary_syndrome(error))
 
 
 def test_lo(code: HexagonalColorCode, distance: int) -> None:
