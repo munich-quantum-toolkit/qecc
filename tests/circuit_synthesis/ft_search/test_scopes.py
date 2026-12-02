@@ -104,8 +104,9 @@ def test_promote_inside_a_base_with_detectors_is_ft(start) -> None:
     _, state = start
     base = _checked_prep(state)
     inside = list(range(len(base.ops) // 2, len(base.ops)))  # no end position: every check inside the base
+    # the time limit caps the local search on the largest cover problem; any cover it returns is valid
     circ, gadgets, plog = promote(
-        base, state, 2, positions=inside, layer=False, incremental=True, time_limit=60, log=lambda *_a, **_k: None
+        base, state, 2, positions=inside, layer=False, incremental=True, time_limit=0.5, log=lambda *_a, **_k: None
     )
     assert plog.ok
     assert gadgets

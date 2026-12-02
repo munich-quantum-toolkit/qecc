@@ -56,9 +56,13 @@ def test_greedy_candidates_prepare_the_state(eps: float) -> None:
     assert cnots == sorted(cnots)
 
 
+def _block(d: Design, kind: str) -> Design:
+    """``d`` with a block of type ``kind`` on all stabilizers of that type."""
+    return proposals(BlockSolver(kind, "full"), d, (), CTX)[0][1]
+
+
 def _zx(d: Design) -> Design:
-    d1 = proposals(BlockSolver("Z", "weight"), d, (), CTX)[0][1]
-    return proposals(BlockSolver("X", "weight"), d1, (), CTX)[0][1]
+    return _block(_block(d, "Z"), "X")
 
 
 def test_guided_prep_prepares_the_state_and_layered_is_shallower(start) -> None:
@@ -179,7 +183,7 @@ def test_later_rounds_nest_a_block_in_the_ancilla(start) -> None:
     block of the other type in its ancilla scope, not a second block beside it. One round at t = 2, more from t = 3.
     """
     d, state = start
-    one = proposals(BlockSolver("Z", "weight"), d, (), CTX)[0][1]
+    one = _block(d, "Z")
     reps = block_repairs(one, CTX, nest=True)
     assert reps
     for _, x, _ in reps:
@@ -196,7 +200,7 @@ def test_later_rounds_nest_a_block_in_the_ancilla(start) -> None:
 def test_guide_move(start) -> None:
     """Guided preps are a move on any plain block ancilla."""
     d, state = start
-    one = proposals(BlockSolver("Z", "weight"), d, (), CTX)[0][1]
+    one = _block(d, "Z")
     props = proposals(GuideSolver(), one, (), CTX)
     assert props
     for _, x in props:
