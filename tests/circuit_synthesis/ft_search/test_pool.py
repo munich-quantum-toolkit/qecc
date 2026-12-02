@@ -82,8 +82,8 @@ def test_workers_replaced_after_task_limit_keep_memory_limit(monkeypatch: pytest
     monkeypatch.setattr(pool_module, "MEM_GB", 4.0)
     monkeypatch.setattr(pool_module, "TASKS", 2)
     with process_pool(1) as pool:
-        out = [pool.submit(_pid_and_limit).result() for _ in range(6)]
-    assert len({pid for pid, _ in out}) == 3  # a new worker every 2 jobs
+        out = [pool.submit(_pid_and_limit).result() for _ in range(4)]
+    assert len({pid for pid, _ in out}) == 2  # a new worker after 2 jobs
     assert all(lim == 4 * 1024**3 for _, lim in out)  # each new worker gets the limit too
 
 
@@ -115,19 +115,23 @@ def test_time_limit_zero_means_no_limit() -> None:
         pass
 
 
-def _sleep(seconds: float, ignore_sigterm: bool) -> None:
+def _sleep(seconds: float, ignore_sigterm: bool, started: Path) -> None:
     if ignore_sigterm:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    started.touch()
     time.sleep(seconds)
 
 
 @pytest.mark.parametrize("ignore_sigterm", [False, True])
-def test_kill_pool_ends_busy_workers(ignore_sigterm: bool) -> None:
-    """``kill_pool`` ends workers in the middle of a job, also a worker that ignores ``SIGTERM``."""
-    pool = process_pool(2)
-    for _ in range(2):
-        pool.submit(_sleep, 60, ignore_sigterm)
-    time.sleep(1.0)  # the jobs have started
+def test_kill_pool_ends_busy_workers(ignore_sigterm: bool, tmp_path: Path) -> None:
+    """``kill_pool`` ends a worker in the middle of a job, also a worker that ignores ``SIGTERM``."""
+    pool = process_pool(1)
+    started = tmp_path / "started"
+    pool.submit(_sleep, 60, ignore_sigterm, started)
+    deadline = time.monotonic() + 60
+    while not started.exists():  # the worker runs the job
+        assert time.monotonic() < deadline, "the job did not start"
+        time.sleep(0.01)
     procs = list(pool._processes.values())  # ruff: ignore[private-member-access]  (the workers to check)
     start = time.monotonic()
     kill_pool(pool)

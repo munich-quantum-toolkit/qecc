@@ -5,10 +5,12 @@
 #
 # Licensed under the MIT License
 
-"""Tests for the incremental check ``verify.check_added``.
+"""Tests for the incremental check ``verify.check_added`` and the greedy one fault order at a time.
 
 The incremental check (``verify.check_added``): adding a check or a flag to a design gives the same raw failure
-counts as the full check, at t = 2 and t = 3, on greedy designs of the [[17,1,5]] color prep.
+counts as the full check, at t = 2 on a greedy design of the [[12,2,4]] carbon code's |00_L> prep and at t = 3 on a
+greedy design of the Shor code's |0_L> prep. Without numba's compiler, the exact check at t = 3 takes milliseconds on
+the Shor prep.
 """
 
 from __future__ import annotations
@@ -37,10 +39,17 @@ from mqt.qecc.circuit_synthesis.ft_search._core.verify import (
     check_ft,
 )
 
-from .helpers import color_17_1_5
+from .helpers import color_17_1_5, heuristic_prep, load_code, prep_circuit
 
 if TYPE_CHECKING:
     from mqt.qecc.circuit_synthesis.ft_search._core.circuit import Circuit
+    from mqt.qecc.circuit_synthesis.ft_search._core.gauge import Gadget
+
+
+def _bare(name: str) -> tuple[Circuit, CSSState]:
+    """The heuristic prep of a named code's logical |0...0> and that state."""
+    code = load_code(name)
+    return prep_circuit(heuristic_prep(code)), code.zero_state()
 
 
 @pytest.fixture(scope="module")
@@ -49,13 +58,21 @@ def bare17() -> tuple[Circuit, CSSState]:
     return color_17_1_5("depth")
 
 
-def _pairs(c: Circuit, state: CSSState, t: int) -> list[tuple[str, Circuit, Circuit]]:
+@pytest.fixture(scope="module")
+def shor_ft() -> tuple[Circuit, CSSState, list[Gadget]]:
+    """The bare Shor prep, its state and the gadgets of the greedy one fault order at a time at t = 3."""
+    c, state = _bare("shor")
+    _, gadgets, _ = greedy_ft(c, state, 3, by_order=True, top_k=8)
+    return c, state, gadgets
+
+
+def _pairs(c: Circuit, state: CSSState) -> list[tuple[str, Circuit, Circuit]]:
     """Added element, old circuit and new circuit from a greedy design.
 
-    (what was added, old circuit, new circuit) from a greedy design: its last check, each existing flag, and a new
-    flag on each check of weight >= 3.
+    (what was added, old circuit, new circuit) from a greedy design that is not FT: its last check, each existing
+    flag, and a new flag on each check of weight >= 3.
     """
-    _, gadgets, _ = greedy_ft(c, state, t, max_steps=6)
+    _, gadgets, _ = greedy_ft(c, state, 1, max_steps=2)
     base, _ = layered_base(c)
     out = [("check", build(base, gadgets[:-1])[0], build(base, gadgets)[0])]
     fid = 1 + max((f for g in gadgets for *_, f in g.flags), default=-1)
@@ -71,14 +88,15 @@ def _pairs(c: Circuit, state: CSSState, t: int) -> list[tuple[str, Circuit, Circ
     return out
 
 
-@pytest.mark.parametrize("t", [2, 3])
-def test_added_matches_full_check(bare17, t) -> None:
+@pytest.mark.parametrize(("code", "t"), [("carbon", 2), ("shor", 3)])
+def test_added_matches_full_check(code: str, t: int) -> None:
     """The incremental check gives the same raw failure counts as the full check."""
-    c, state = bare17
-    pairs = _pairs(c, state, t)
+    c, state = _bare(code)
+    pairs = _pairs(c, state)
     assert any(kind == "new flag" for kind, _, _ in pairs)
     for kind, old, new in pairs:
         before = check_ft(old, state, t, collect=True)
+        assert not before.ok, kind
         delta = check_added(new, state, t, old, before)
         assert delta is not None, kind
         full = check_ft(new, state, t)
@@ -86,13 +104,12 @@ def test_added_matches_full_check(bare17, t) -> None:
         assert all(v >= 0 for v in delta["added"].values())
 
 
-def test_flag_probes_give_new_flag_detection(bare17) -> None:
+def test_flag_probes_give_new_flag_detection(shor_ft) -> None:
     """The greedy scores a new flag (j, k) by two ancilla frame probes.
 
     That equals the flag's record in the circuit with the flag, for every fault of the circuit without it.
     """
-    c, state = bare17
-    _, gadgets, _ = greedy_ft(c, state, 2, max_steps=6)
+    c, _, gadgets = shor_ft
     base, _ = layered_base(c)
     old, _ = build(base, gadgets)
     probes, col = flag_probes(old, gadgets, base.num_qubits)
@@ -122,21 +139,27 @@ def test_flag_probes_give_new_flag_detection(bare17) -> None:
     assert n > 5
 
 
-def test_greedy_by_order_reaches_ft(bare17) -> None:
+def test_greedy_by_order_reaches_ft() -> None:
     """The greedy one fault order at a time ends FT at t = 3.
 
     The t >= 3 path of the greedy (one fault order at a time, flags ranked with the checks, few incremental trials
-    per step) ends FT at t = 3.
+    per step) ends FT at t = 3 on the carbon prep, where it adds flags.
     """
-    c, state = bare17
-    out, _, ok = greedy_ft(c, state, 3, by_order=True, top_k=8)
+    c, state = _bare("carbon")
+    out, gadgets, ok = greedy_ft(c, state, 3, by_order=True, top_k=8)
     assert ok
+    assert any(g.flags for g in gadgets)
     assert check_ft(out, state, 3).ok
 
 
-def test_criger_finisher_first_at_t3(bare17) -> None:
-    """At t >= 3 the rollout finishes with Criger's ILP promotion first (``Profile.finishers``)."""
-    c, state = bare17
+def test_criger_finisher_first_at_t3(monkeypatch) -> None:
+    """At t >= 3 the rollout finishes with Criger's ILP promotion first (``Profile.finishers``).
+
+    Each promotion round scores at most ``gauge.MAX_COMBOS`` failing combinations; with fewer than the Shor prep has,
+    the promotion adds rounds and still ends FT.
+    """
+    monkeypatch.setattr(gauge, "MAX_COMBOS", 5)
+    c, state = _bare("shor")
     d = Design(make_node("D", c, state), 3)
     outs = _finish(d, Context(), (4.0,))
     assert outs

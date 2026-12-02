@@ -19,7 +19,7 @@ from mqt.qecc.circuit_synthesis.ft_search._core import gauge
 from mqt.qecc.circuit_synthesis.ft_search._core.blocks import BlockSpec
 from mqt.qecc.circuit_synthesis.ft_search._core.circuit import Circuit, Op, layering, metrics
 from mqt.qecc.circuit_synthesis.ft_search._core.design import ancilla_states, compile_node, make_node
-from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import check_cached
+from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import check_cached, score_cached
 from mqt.qecc.circuit_synthesis.ft_search._core.faults import fault_table
 from mqt.qecc.circuit_synthesis.ft_search._core.gauge import layered_base, promote
 from mqt.qecc.circuit_synthesis.ft_search._core.greedy_ft import greedy_ft
@@ -39,7 +39,7 @@ from mqt.qecc.circuit_synthesis.ft_search._core.verify import (
     state_leader,
 )
 
-from .helpers import color_17_1_5, heuristic_prep, load_code, prep_circuit, table_keys
+from .helpers import heuristic_prep, load_code, prep_circuit, table_keys
 
 
 def _random_unitary(n: int, depth: int, rng: np.random.Generator) -> Circuit:
@@ -161,11 +161,15 @@ def test_fast_enumeration_matches_brute_force(steane) -> None:
 
 
 def test_wrong_state_detected(steane) -> None:
-    """The noiseless check rejects a prep of the wrong state."""
+    """The noiseless check rejects a prep of the wrong state, and the memoized score of that prep is None."""
     code, prep, _ = steane
     plus = CSSState.plus_state(code.hx, code.hz, code.lx)
     with pytest.raises(AssertionError):
         check_noiseless(prep, plus)
+    assert score_cached(prep, plus, 1) is None
+    score = score_cached(prep, code.zero_state(), 1)
+    assert score is not None
+    assert score > 0  # the prep is not FT
 
 
 def test_memoized_check_tells_data_qubits_apart() -> None:
@@ -292,9 +296,14 @@ def test_check_rejects_states_too_large_to_pack() -> None:
 
 
 @pytest.fixture(scope="module")
-def bare17() -> tuple[Circuit, CSSState]:
-    """The bare [[17,1,5]] color prep and its state."""
-    return color_17_1_5("depth")
+def shor() -> tuple[Circuit, CSSState]:
+    """The bare Shor prep (fewest CNOT layers) and its state |0_L>.
+
+    It fails at order 3, and its exact check at t = 3 takes milliseconds without numba's compiler. With collected
+    failures, it fills more than the first buffer of the enumeration (1024 failing sets).
+    """
+    code = load_code("shor")
+    return prep_circuit(heuristic_prep(code, optimize_depth=True)), code.zero_state()
 
 
 def _brute_triples(circ: Circuit, state: CSSState) -> tuple[int, int, set, set]:
@@ -320,10 +329,10 @@ def _brute_triples(circ: Circuit, state: CSSState) -> tuple[int, int, set, set]:
     return fails, raw, dx, dz
 
 
-def test_order_three_matches_brute_force(bare17) -> None:
+def test_order_three_matches_brute_force(shor) -> None:
     """Order 3 matches a count over all sorted key triples, and the collected triples come in key order."""
-    c, state = bare17
-    partly, _, _ = greedy_ft(c, state, 3, max_steps=3)  # some checks: fewer, other failures
+    c, state = shor
+    partly, _, _ = greedy_ft(c, state, 3, max_steps=2, by_order=True)  # some checks: fewer, other failures
     for circ in (c, partly):
         rep = check_ft(circ, state, 3, collect=True)
         fails, raw, dx, dz = _brute_triples(circ, state)
@@ -363,9 +372,9 @@ def test_order_three_matches_brute_force(bare17) -> None:
         assert all(i <= j <= k for i, j, k in rows)
 
 
-def test_collected_triples_fail(bare17) -> None:
+def test_collected_triples_fail(shor) -> None:
     """Each collected triple is undetected and leaves the recorded data syndromes."""
-    c, state = bare17
+    c, state = shor
     rep = check_ft(c, state, 3, collect=True)
     kx, kz, kc, _, _ = table_keys(fault_table(c), state, c.detector_matrix())
     n = 0
@@ -381,9 +390,9 @@ def test_collected_triples_fail(bare17) -> None:
     assert n > 0
 
 
-def test_first_fail_witnesses_and_limit(bare17) -> None:
+def test_first_fail_witnesses_and_limit(shor) -> None:
     """The early exit, the witness limit and the limit t <= 3."""
-    c, state = bare17
+    c, state = shor
     for t in (2, 3):
         assert check_ft(c, state, t, first_fail=True).ok is False
     rep = check_ft(c, state, 3, max_witnesses=5)
