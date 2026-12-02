@@ -301,7 +301,6 @@ def _make_success_result(
     circuit: CliffordIsometry | CNOTCircuit = encoding.extract_circuit(model)
     if postprocess is not None:
         circuit = postprocess(circuit)
-    actual_resources = encoding.compute_actual_resources(model)
     verified = verify and verify_fn(circuit)
     if verify and not verified:
         return SynthesisResult(
@@ -310,14 +309,16 @@ def _make_success_result(
             message="The synthesized circuit fails verification against the target",
             gate_set=encoding.gate_set,
         )
-    resource_name = "depth" if is_depth else "gates"
+    gate_count = _circuit_gate_count(circuit)
+    circuit_depth = _circuit_depth(circuit)
+    message = f"Found solution with depth {circuit_depth}" if is_depth else f"Found solution with {gate_count} gates"
     return SynthesisResult(
         status=SynthesisStatus.SUCCESS,
         circuit=circuit,
-        gate_count=_circuit_gate_count(circuit),
-        depth=_circuit_depth(circuit),
+        gate_count=gate_count,
+        depth=circuit_depth,
         verified=verified,
-        message=f"Found solution with {actual_resources} {resource_name}",
+        message=message,
         gate_set=encoding.gate_set,
         proven_optimal=proven_optimal,
     )

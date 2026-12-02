@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     [
         ("zero_state", 0, 0),
         ("plus_state", 1, 1),
+        ("plus_plus_state", 2, 1),
         ("bell_state", 2, 2),
         ("ghz_state", 3, 3),
     ],
@@ -55,7 +56,7 @@ def test_stabilizer_state_gate_count(
 ) -> None:
     """Test stabilizer state preparation with optimal gate count.
 
-    The depth counts single-qubit gates too, as for the depth objective.
+    The depth counts single-qubit gates too, as for the depth objective. Gates on different qubits share a layer.
     """
     stabilizers, _x_logicals, _z_logicals = request.getfixturevalue(fixture_name)
 
