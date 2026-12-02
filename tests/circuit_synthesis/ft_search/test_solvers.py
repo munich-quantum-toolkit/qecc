@@ -9,21 +9,26 @@
 
 Every building block of the design search, on the [[12,2,4]] carbon code (t = 1): all proposals compile to circuits
 that are noiseless-correct (deterministic detectors, right state); the FT-preserving polish passes keep a design FT.
-Runs on an empty memo, greedy synthesis only.
+The Criger moves with circuit gauge elements, the subsets of their bundles and the full polish run on the Steane code
+(t = 1). Runs on an empty memo, greedy synthesis only.
 """
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 
+import numpy as np
 import pytest
 
+from mqt.qecc.circuit_synthesis.ft_search._core import polish
 from mqt.qecc.circuit_synthesis.ft_search._core.circuit import metrics
 from mqt.qecc.circuit_synthesis.ft_search._core.complete import complete
-from mqt.qecc.circuit_synthesis.ft_search._core.config import PROFILES, Context, profile
+from mqt.qecc.circuit_synthesis.ft_search._core.config import K_CRIGER, PROFILES, Context, profile
 from mqt.qecc.circuit_synthesis.ft_search._core.design import Design, compile_node, make_node
-from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import proposals
-from mqt.qecc.circuit_synthesis.ft_search._core.moves import families
+from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import evaluate_cached, proposals
+from mqt.qecc.circuit_synthesis.ft_search._core.gauge import Gadget
+from mqt.qecc.circuit_synthesis.ft_search._core.moves import families, split
 from mqt.qecc.circuit_synthesis.ft_search._core.solvers import (
     BlockSolver,
     CrigerSolver,
@@ -99,7 +104,7 @@ def designs():
 
 
 # solvers whose proposals take minutes on larger codes (ILPs and covers)
-SLOW = {"crigerg8r3", "crigerstep3g8ir3", "blockZ:weight:both:r3"}
+SLOW = {"crigerg8r3", "crigerstep3g8ir3"}
 
 
 def _cases():
@@ -161,3 +166,82 @@ def test_depth_order_checks_only_shallower_orders(designs, monkeypatch) -> None:
             c = compile_node(nd)
             assert metrics(c)["depth"] <= start
             assert check_ft(c, nd.target, ft.t).ok
+
+
+STEANE_CTX = Context(lam=0.0, lams=(), synth=[("greedy", 1)], cover_time=1, pool=1)
+# the Criger moves of the search (``moves.families``) with gauge elements of weight <= 4: the same code paths in
+# less than a second; without numba's compiler, the gauge elements of weight <= 8 take seconds to enumerate
+STEANE_CRIGER = [
+    CrigerSolver("step", K_CRIGER, gauge_w=4, samples=2),
+    CrigerSolver("complete", gauge_w=4, samples=2),
+]
+
+
+@pytest.mark.parametrize("solver", STEANE_CRIGER, ids=lambda sv: sv.name)
+def test_criger_gauge_moves(solver) -> None:
+    """The Criger moves with circuit gauge elements give noiseless-correct proposals; a complete solve is FT.
+
+    On the Steane code, one check whose couplings sit at several points of the preparation circuit (a gauge element)
+    makes the bare prep FT, as in Goto's construction.
+    """
+    d = _code_design("steane", 1)
+    props = proposals(solver, d, (), STEANE_CTX)
+    assert props
+    for label, nd in props:
+        check_noiseless(nd.circuit(), nd.root.state)
+        assert nd.history[-1] == label
+        if solver.mode == "complete":
+            assert check_ft(nd.circuit(), nd.root.state, 1).ok
+    assert any(len(set(g.coupling_slots())) > 1 for _, nd in props for g in nd.root.gadgets)
+
+
+def test_split_keeps_old_gadgets() -> None:
+    """The subsets of a bundle of new checks keep the old gadgets; a single new check also comes bare elsewhere."""
+    code = load_code("steane")
+    d = _code_design("steane", 1)
+    end = len(d.root.base.ops)
+    root = copy.deepcopy(d.root)
+    root.gadgets.append(Gadget("X", end, [int(q) for q in np.nonzero(code.hx[0])[0]]))
+    base = Design(root, 1)
+    old = base.root.gadgets[0]
+    # a bundle of three new Z checks (stabilizers of the state), and a bundle of one, which split leaves alone
+    z = code.hz
+    sups = [[int(q) for q in np.nonzero(row)[0]] for row in (z[0] ^ z[1], z[0] ^ z[2], z[2])]
+    bundles = []
+    for lab, new in (("three", sups), ("one", sups[:1])):
+        nd = copy.deepcopy(base.root)
+        nd.gadgets += [Gadget("Z", end, s) for s in new]
+        bundles.append((lab, base.with_node((), nd, lab)))
+    out = dict(split(base, (), bundles))
+    assert set(out) == {f"three/{s}" for j in (1, 2, 3) for s in (j, f"{j}p", -j)}
+    for lab, x in out.items():
+        check_noiseless(x.circuit(), x.root.state)
+        gs = x.root.gadgets
+        assert gs[0] == old
+        j = int(lab.split("/")[1].rstrip("p"))
+        kept = [s for i, s in enumerate(sups, 1) if (i == j if j > 0 else i != -j)]
+        assert [g.support for g in gs[1:]] == kept
+        if lab.endswith("p"):  # the single new check, bare, at another place in the preparation circuit
+            assert gs[1].pos != end
+            assert not gs[1].flags
+
+
+def test_full_polish_drops_a_redundant_block() -> None:
+    """The full polish of an FT design with a redundant block gives FT designs without the block.
+
+    The Steane design has a Z block and the check of a complete Criger solve, which makes the bare prep FT.
+    """
+    d = _code_design("steane", 1)
+    (_, ft), *_ = proposals(STEANE_CRIGER[1], d, (), STEANE_CTX)
+    (_, with_block), *_ = proposals(BlockSolver("Z", "weight"), d, (), STEANE_CTX)
+    assert with_block.root.blocks
+    nd = copy.deepcopy(with_block.root)
+    nd.gadgets += ft.root.gadgets
+    both = with_block.with_node((), nd, "checks")
+    assert evaluate_cached(both).ok
+    front = polish.full(both, STEANE_CTX, budget=60)
+    assert front
+    for x in front:
+        assert check_ft(x.circuit(), x.root.state, 1).ok
+        assert not x.root.blocks
+        assert metrics(x.circuit())["ops"] < metrics(both.circuit())["ops"]

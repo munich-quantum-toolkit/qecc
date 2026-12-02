@@ -19,7 +19,7 @@ from mqt.qecc.circuit_synthesis.ft_search._core import gauge
 from mqt.qecc.circuit_synthesis.ft_search._core.blocks import BlockSpec
 from mqt.qecc.circuit_synthesis.ft_search._core.circuit import Circuit, Op, layering, metrics
 from mqt.qecc.circuit_synthesis.ft_search._core.design import ancilla_states, compile_node, make_node
-from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import check_cached
+from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import check_cached, score_cached
 from mqt.qecc.circuit_synthesis.ft_search._core.faults import fault_table
 from mqt.qecc.circuit_synthesis.ft_search._core.gauge import layered_base, promote
 from mqt.qecc.circuit_synthesis.ft_search._core.greedy_ft import greedy_ft
@@ -161,11 +161,15 @@ def test_fast_enumeration_matches_brute_force(steane) -> None:
 
 
 def test_wrong_state_detected(steane) -> None:
-    """The noiseless check rejects a prep of the wrong state."""
+    """The noiseless check rejects a prep of the wrong state, and the memoized score of that prep is None."""
     code, prep, _ = steane
     plus = CSSState.plus_state(code.hx, code.hz, code.lx)
     with pytest.raises(AssertionError):
         check_noiseless(prep, plus)
+    assert score_cached(prep, plus, 1) is None
+    score = score_cached(prep, code.zero_state(), 1)
+    assert score is not None
+    assert score > 0  # the prep is not FT
 
 
 def test_memoized_check_tells_data_qubits_apart() -> None:

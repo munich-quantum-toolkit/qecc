@@ -26,7 +26,7 @@ from mqt.qecc.circuit_synthesis.ft_search._core.config import Context, profile
 from mqt.qecc.circuit_synthesis.ft_search._core.design import Design, ancilla_states, make_node
 from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import evaluate_cached, proposals
 from mqt.qecc.circuit_synthesis.ft_search._core.search import part_job, seed_job
-from mqt.qecc.circuit_synthesis.ft_search._core.solvers import BlockSolver
+from mqt.qecc.circuit_synthesis.ft_search._core.solvers import BlockSolver, CrigerSolver
 
 from .helpers import color_17_1_5, heuristic_prep, load_code, prep_circuit
 
@@ -66,6 +66,21 @@ def test_seeds_are_the_first_blocks_ancillas(carbon) -> None:
     seed = next(d for _, d in seeds if parts.state_key(d.root, d.t) == key)
     assert np.array_equal(seed.root.state.sx, full.sx)
     assert np.array_equal(seed.root.target.sx, target.sx)
+
+
+def test_rollout_installs_a_completed_seed(carbon) -> None:
+    """A seed completed as a design of its own becomes a part, and the rollout installs it in the block's ancilla."""
+    _lab, d1 = proposals(BlockSolver("Z", "weight"), carbon, (), CTX)[0]
+    assert (0,) in evaluate_cached(d1).open_scopes
+    key = parts.state_key(d1.node((0,)), carbon.t)
+    seed = next(d for _, d in ancilla_seeds(carbon, CTX) if parts.state_key(d.root, d.t) == key)
+    (_, done), *_ = proposals(CrigerSolver("greedy", 80), seed, (), CTX)
+    assert evaluate_cached(done).ok  # records the FT ancilla as a part
+    d2, n = _attach_parts(d1, CTX, CTX.lam)
+    assert n == 1
+    assert d2.history[-1].startswith("0:parts[")
+    assert parts.design_key(d2.node((0,))) == parts.design_key(done.root)
+    assert (0,) not in evaluate_cached(d2).open_scopes
 
 
 @pytest.mark.slow
