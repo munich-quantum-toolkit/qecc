@@ -321,9 +321,9 @@ single-qubit gate and a two-qubit gate each take one layer of the depth.
 
 The `depth()` method of a circuit counts a different depth. For a
 `CliffordIsometry`, `depth()` returns the two-qubit gate depth: only two-qubit
-gates take a layer. This value can be smaller than `result.depth` for the same
-circuit. For a `CNOTCircuit`, `depth()` returns the CNOT depth, which is equal
-to `result.depth`.
+gates other than SWAP take a layer. This value can be smaller than
+`result.depth` for the same circuit. For a `CNOTCircuit`, `depth()` returns the
+CNOT depth, which is equal to `result.depth`.
 
 With `verify=True` (the default), a circuit that fails verification gives the
 status `ERROR`. The result keeps the circuit for inspection.

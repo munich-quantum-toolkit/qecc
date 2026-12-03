@@ -66,7 +66,7 @@ class SynthesisResult:
             depth: Depth of the circuit over the gates that ``gate_count`` counts. Single-qubit and two-qubit gates
                 each take one layer. Both values describe the returned circuit for every objective. For a
                 ``CliffordIsometry``, this depth can be larger than ``circuit.depth()``, which counts only two-qubit
-                gates.
+                gates other than SWAP.
             verified: Whether circuit was verified.
             message: Additional information or error message.
             gate_set: Gate set used for synthesis.
