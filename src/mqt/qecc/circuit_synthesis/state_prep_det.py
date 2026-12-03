@@ -532,7 +532,10 @@ class DeterministicVerificationHelper:
         max_ancillas: int | None = None,
         use_optimal_verification: bool | None = None,
     ) -> tuple[DeterministicVerification, DeterministicVerification]:
-        """Returns a tuple representing the first layer, second layer and hook error corrections.
+        """Compute the deterministic verification of the first and second layer.
+
+        If ``verify_x_first`` is True, the first layer verifies X errors and the second layer verifies Z errors.
+        Otherwise, the order is reversed. Each layer holds its own hook corrections.
 
         Args:
             min_timeout: The minimum time in seconds for each search.
@@ -540,6 +543,10 @@ class DeterministicVerificationHelper:
             max_ancillas: The maximum number of ancillas. The default is the number of stabilizer generators.
             use_optimal_verification: If True, use gate-optimal verification stabilizers. If False, use heuristic
                 verification stabilizers. If None, use the value given to the constructor.
+
+        Returns:
+            The deterministic verification of the first layer and of the second layer. A layer without verification
+            stabilizers is an empty ``DeterministicVerification``.
         """
         if max_ancillas is None:
             max_ancillas = self.code.Hx.shape[0] + self.code.Hz.shape[0]

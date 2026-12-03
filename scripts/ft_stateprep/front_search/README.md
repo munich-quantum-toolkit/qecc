@@ -38,7 +38,7 @@ circuits.
 - Detector: a `DETECTOR` instruction of the stim circuit. Its value is the
   parity of one or more measurements and is 0 if no fault occurs. A shot is
   accepted if all detectors are 0.
-- Operations: CNOTs plus measurements.
+- Operations: two-qubit gates plus measurements.
 - Depth: the two-qubit gate depth of the as-soon-as-possible schedule. Resets,
   single-qubit gates and measurements take no step.
 

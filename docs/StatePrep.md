@@ -243,13 +243,20 @@ ft_simulator.plot_state_prep(
 cc_simulator.plot_state_prep(ps, min_errors=50, p_idle_factor=0.01)
 ```
 
-## Trading size against depth
+## Trading operations against depth
 
 The verification circuits above use as few CNOTs as possible, but they can be
 deep. Shallower circuits need more measurements and ancilla qubits. The front
-search finds this trade-off: for each CNOT depth, the fault tolerant circuit
-with the fewest CNOTs plus measurements that it can find, if it has fewer than
-every shallower one. We call this set of circuits a _front_.
+search finds this trade-off. It measures each circuit by two numbers:
+
+- **Operations** (`ops`): the number of two-qubit gates plus the number of
+  measurements.
+- **Depth** (`depth`): the two-qubit gate depth of the as-soon-as-possible
+  schedule. Resets, single-qubit gates and measurements take no time step.
+
+For each depth, the search keeps the fault-tolerant circuit with the fewest
+operations that it can find, if it has fewer operations than every shallower
+circuit. We call this set of circuits a _front_.
 
 ### Check types
 
@@ -325,8 +332,8 @@ verified_depth = cc_ft_sp.depth(lambda instr: instr.operation.num_qubits == 2)
 fig, ax = plt.subplots(figsize=(5, 3.2))
 ax.step(depths, ops, where="post", marker="o", label="front search")
 ax.plot([verified_depth], [verified_ops], "s", label="verification circuit from above")
-ax.set_xlabel("CNOT depth")
-ax.set_ylabel("CNOTs + measurements")
+ax.set_xlabel("Two-qubit gate depth")
+ax.set_ylabel("Operations")
 ax.legend()
 plt.show()
 ```
@@ -395,15 +402,15 @@ measurement.
 det_verify_x.stabs
 ```
 
-The deterministic verification measurements are stored in the `det_stabs`
+The deterministic verification measurements are stored in the `det_correction`
 attribute as a dictionary where the keys are the non-deterministic measurement
-outcomes (converted to int) and the values is a tuple with the first element
+outcomes (converted to int) and the values are a tuple with the first element
 being the deterministic stabilizer measurements and the second element being
 again a dictionary with the Pauli corrections for the deterministic measurement
 outcomes.
 
 For example for the Steane code whenever the non-deterministic verification
-triggers (1) the logical operator on qubits 2,3,6 hast to measured. If the
+triggers (1) the logical operator on qubits 2,3,6 has to be measured. If the
 outcome is 1, a Pauli correction on qubit 3 has to be applied, otherwise no
 correction is necessary.
 
@@ -414,7 +421,7 @@ det_verify_x.det_correction
 For the case where the non-deterministic verification measurements need to be
 flagged (not the case for the Steane code), the `hook_corrections` attribute
 contains the additional stabilizer measurements and corrections in the same
-format as the `det_stabs` attribute.
+format as the `det_correction` attribute.
 
 ```{code-cell} ipython3
 det_verify_x.hook_corrections

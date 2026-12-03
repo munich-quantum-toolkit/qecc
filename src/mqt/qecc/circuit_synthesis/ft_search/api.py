@@ -40,7 +40,7 @@ class FrontCircuit:
         circuit: The circuit. The code's qubits come first, in the order of the code; the ancilla qubits follow.
             Each detector is the parity of one or more measurements and is 0 when no fault occurs. A shot is
             accepted if all detectors are 0.
-        ops: Two-qubit gates plus measurements.
+        ops: Operations: two-qubit gates plus measurements.
         depth: Two-qubit gate depth of the as-soon-as-possible schedule. Resets, single-qubit gates and measurements
             take no time step.
         cnots: Two-qubit gates.
