@@ -26,9 +26,18 @@ def naive_switching(circuit: QuantumCircuit) -> tuple[int, list[str | None]]:
       - CNOT can only occur between qubits in the same code
       - Each qubit starts in the code of its first gate.
 
+    The circuit may contain only the gates ``h``, ``t``, ``cx`` and ``id``. The function skips
+    ``id`` gates. Every other instruction, including ``barrier`` and ``measure``, raises ``ValueError``.
+
+    Args:
+        circuit: The circuit to analyze.
+
     Returns:
         int: total number of code switches
-        dict: final code assignment per qubit
+        list[str | None]: final code assignment per qubit, ``"A"``, ``"B"``, or ``None`` for a qubit without gates
+
+    Raises:
+        ValueError: If the circuit contains an instruction other than ``h``, ``t``, ``cx`` and ``id``.
     """
     # Define transversal capabilities
     code_a = {"h", "cx"}

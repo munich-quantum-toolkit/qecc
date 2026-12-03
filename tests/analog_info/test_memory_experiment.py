@@ -151,3 +151,27 @@ def test_decode_multiround_data_err(
     assert np.array_equal(res[1], syndrome)
     assert res[2] is not None
     assert np.array_equal(res[2], analog_syndr)
+
+
+def test_hard_syndrome_decoding_restores_channel_after_last_round(
+    pcm: NDArray[np.int32], channel_probs: NDArray[np.float64], repetitions: int, decoder: BpOsdDecoder
+) -> None:
+    """A decoding of a last round treats the last checks as perfect only for that decoding.
+
+    The next hard-syndrome decoding uses the original channel again.
+    """
+    syndrome = np.zeros((pcm.shape[0], repetitions), dtype=np.int32)
+    for last_round in (True, False):
+        decode_multiround(
+            syndrome=syndrome.copy(),
+            pcm=pcm,
+            decoder=decoder,
+            channel_probs=channel_probs,
+            repetitions=repetitions,
+            analog_syndr=None,
+            last_round=last_round,
+            check_block_size=pcm.shape[1] * repetitions,
+        )
+        if last_round:
+            assert np.allclose(decoder.channel_probs[-pcm.shape[0] :], 1e-15)
+    assert np.allclose(decoder.channel_probs, channel_probs)

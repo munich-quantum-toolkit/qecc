@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from typing import TYPE_CHECKING
 
@@ -29,9 +30,13 @@ from mqt.qecc.analog_information_decoding.utils.simulation_utils import (
     get_signed_from_binary,
     get_virtual_check_init_vals,
     is_logical_err,
+    save_results,
+    write_results,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from numpy.typing import NDArray
 
 
@@ -463,3 +468,66 @@ def test_get_binary_from_analog() -> None:
     analog = np.array([-1.0, 3.0, 1.0, -1.0, 1.0, -2])
 
     assert np.array_equal(get_binary_from_analog(analog), exp)
+
+
+def test_generate_err_keeps_residual_error() -> None:
+    """generate_err returns new arrays and does not change the residual error of the caller."""
+    n = 50
+    residual = [np.zeros(n, dtype=np.int32), np.zeros(n, dtype=np.int32)]
+    x_err, z_err = generate_err(
+        nr_qubits=n, channel_probs=(np.zeros(n), np.zeros(n), np.ones(n)), residual_err=residual
+    )
+    assert not residual[0].any()
+    assert not residual[1].any()
+    assert not x_err.any()
+    assert z_err.all()
+
+
+def test_sampling_is_reproducible_with_generator() -> None:
+    """The sampling functions draw from the given random number generator."""
+    n = 50
+    channel = (np.full(n, 0.2), np.full(n, 0.2), np.full(n, 0.2))
+    residual = [np.zeros(n, dtype=np.int32), np.zeros(n, dtype=np.int32)]
+    samples = []
+    for _ in range(2):
+        rng = np.random.default_rng(11)
+        samples.append((
+            np.concatenate(generate_err(n, channel, residual, rng=rng)),
+            generate_syndr_err(np.full(n, 0.3), rng=rng),
+            get_noisy_analog_syndrome(np.zeros(n, dtype=np.int32), 0.5, rng=rng),
+        ))
+    for first, second in zip(samples[0], samples[1], strict=True):
+        assert np.array_equal(first, second)
+    assert samples[0][0].any()
+    assert samples[0][1].any()
+
+
+def test_save_results_without_outfile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without an output file, save_results returns the results and writes no file."""
+    monkeypatch.chdir(tmp_path)
+    res = save_results(
+        success_cnt=9,
+        nr_runs=10,
+        p=0.1,
+        s=0.1,
+        input_vals={"bias": np.array([1.0, np.inf, 1.0])},
+        outfile=None,
+        code_params={"n": 7, "k": 1},
+        bp_params=None,
+    )
+    assert res["X_success_cnt"] == 9
+    assert not any(tmp_path.iterdir())
+
+
+def test_write_results_serializes_numpy_values(tmp_path: Path) -> None:
+    """write_results writes arrays and NumPy scalars as JSON values and an infinite bias entry as "i"."""
+    outfile = tmp_path / "out.json"
+    write_results(
+        {"bias": np.array([1.0, np.inf, 1.0]), "channel": np.array([0.1, 0.2]), "sigma": np.float64(0.5)},
+        str(outfile),
+    )
+    assert json.loads(outfile.read_text(encoding="utf-8")) == {
+        "bias": [1.0, "i", 1.0],
+        "channel": [0.1, 0.2],
+        "sigma": 0.5,
+    }

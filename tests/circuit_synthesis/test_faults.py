@@ -191,13 +191,13 @@ def test_from_cnot_circuit_z_faults():
 
 
 def test_from_cnot_circuit_invalid_kind():
-    """Test that an invalid fault kind raises an assertion error."""
+    """Test that an invalid fault kind raises a ValueError."""
     # Create a CNOT circuit
     circ = CNOTCircuit()
     circ.add_cnot(0, 1)
 
     # Attempt to generate faults with an invalid kind
-    with pytest.raises(AssertionError, match=r"Kind must be either 'X' or 'Z'."):
+    with pytest.raises(ValueError, match="kind must be 'X' or 'Z'"):
         PureFaultSet.from_cnot_circuit(circ, kind="Y")
 
 
@@ -403,11 +403,33 @@ def test_not_all_faults_detected():
     """Test when not all faults are detected by the stabilizers."""
     stabs = np.array([[1, 0, 1], [0, 1, 1]], dtype=np.int8)  # Stabilizer matrix
     fault_set = PureFaultSet(num_qubits=3)
-    fault_set.add_fault(np.array([1, 0, 0], dtype=np.int8))  # Undetectable
+    fault_set.add_fault(np.array([1, 1, 1], dtype=np.int8))  # Undetectable
     fault_set.add_fault(np.array([0, 1, 1], dtype=np.int8))  # Detectable
 
     # Check if all faults are detected
     assert not fault_set.all_faults_detected(stabs), "Not all faults should be detected by the stabilizers."
+
+
+def test_all_faults_detected_checks_every_fault():
+    """Test that one undetected fault makes the check fail even when every stabilizer detects a fault."""
+    stabs = np.array([[1, 0]], dtype=np.int8)
+    fault_set = PureFaultSet.from_fault_array(np.array([[1, 0], [0, 1]], dtype=np.int8))
+
+    assert not fault_set.all_faults_detected(stabs)
+
+
+def test_undetectable_faults_idx_above_127():
+    """Test that the indices of undetectable faults are correct for more than 127 faults."""
+    faults = np.array([[int(b) for b in f"{i:08b}"] for i in range(1, 201)], dtype=np.int8)
+    fault_set = PureFaultSet.from_fault_array(faults)
+    stabs = np.ones((1, 8), dtype=np.int8)  # Detects the faults of odd weight
+
+    expected = np.flatnonzero(faults.sum(axis=1) % 2 == 0)
+    assert np.array_equal(fault_set.get_undetectable_faults_idx(stabs), expected)
+    assert np.array_equal(fault_set.get_undetectable_faults(stabs), faults[expected])
+
+    fault_set.remove_undetectable_faults(stabs)
+    assert np.array_equal(fault_set.to_array(), faults[faults.sum(axis=1) % 2 == 1])
 
 
 def test_get_undetectable_faults():
@@ -639,3 +661,27 @@ def test_permute_qubits_inplace():
     fault_set.permute_qubits(permutation, inplace=True)
 
     assert fault_set != PureFaultSet.from_fault_array(faults), "Faults were not permuted correctly in place"
+
+
+def test_from_cnot_circuit_accepts_lowercase_kind() -> None:
+    """kind='z' gives the same faults as kind='Z'."""
+    circ = CNOTCircuit()
+    circ.add_cnot(0, 1)
+    circ.add_cnot(0, 2)
+    assert PureFaultSet.from_cnot_circuit(circ, kind="z") == PureFaultSet.from_cnot_circuit(circ, kind="Z")
+    assert PureFaultSet.from_cnot_circuit(circ, kind="z") != PureFaultSet.from_cnot_circuit(circ, kind="X")
+
+
+def test_t_distinct_low_weight_products_without_stabilizers() -> None:
+    """Equal products of weight at most i + j do not violate t-distinctness."""
+    fs = PureFaultSet.from_fault_array(np.array([[1, 0, 0]], dtype=np.int8))
+    assert t_distinct(fs, fs.copy(), 2) is True
+    high_weight = PureFaultSet.from_fault_array(np.array([[1, 1, 1]], dtype=np.int8))
+    assert t_distinct(high_weight, high_weight.copy(), 2) is False
+
+
+def test_coset_leaders_of_empty_fault_set_keep_shape() -> None:
+    """Mapping an empty fault set to coset leaders keeps the shape (0, n)."""
+    fs = PureFaultSet(4)
+    fs.faults_to_coset_leaders(np.array([[1, 1, 0, 0], [0, 0, 1, 1]], dtype=np.int8))
+    assert fs.faults.shape == (0, 4)

@@ -24,9 +24,7 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: write # Needed to push the templating branch
           permission-pull-requests: write # Needed to open the templating pull request
-      - uses: munich-quantum-toolkit/templates@a0f93d5fad788ca615e2b36043846fe3f200b9be # v1.7.0
-        env:
-          PREK_SKIP: ty
+      - uses: munich-quantum-toolkit/templates@23b541be46d9377bf3ea6912d3ab5c4216e87358 # v1.7.1
         with:
           token: ${{ steps.create-token.outputs.token }}
           name: QECC
