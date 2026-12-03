@@ -91,10 +91,10 @@ def test_short_search(zero_state: bool, jobs: int, monkeypatch: pytest.MonkeyPat
 
 
 def test_t_needs_a_distance() -> None:
-    """A code without a distance raises a ValueError."""
-    code = CSSCode.from_code_name("Steane")
-    code.distance = None  # ty: ignore[invalid-assignment]  (a code without a distance on purpose)
-    with pytest.raises(ValueError, match="distance"):
+    """Without t, a code without a distance raises a ValueError that asks for t or a distance."""
+    steane = CSSCode.from_code_name("Steane")
+    code = CSSCode(Hx=steane.Hx, Hz=steane.Hz)
+    with pytest.raises(ValueError, match="give t or a code of distance 3 or more"):
         synthesize_ft_prep(code)
 
 
