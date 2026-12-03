@@ -319,6 +319,12 @@ relevant metadata:
 `gate_count` and `depth` describe the returned circuit for both objectives. A
 single-qubit gate and a two-qubit gate each take one layer of the depth.
 
+The `depth()` method of a circuit counts a different depth. For a
+`CliffordIsometry`, `depth()` returns the two-qubit gate depth: only two-qubit
+gates other than SWAP take a layer. This value can be smaller than
+`result.depth` for the same circuit. For a `CNOTCircuit`, `depth()` returns the
+CNOT depth, which is equal to `result.depth`.
+
 With `verify=True` (the default), a circuit that fails verification gives the
 status `ERROR`. The result keeps the circuit for inspection.
 
@@ -400,7 +406,9 @@ print(f"TQ count proven optimal: {tq_proven_optimal}")
 ## Storing and Reloading Circuits
 
 Synthesized circuits can be serialized to Stim circuit strings for storage
-(e.g., in JSONL files or databases) and reloaded later:
+(e.g., in JSONL files or databases) and reloaded later. The reloaded circuit
+reports its two-qubit gate depth, which can be smaller than the depth printed
+above (see [Interpreting `SynthesisResult`](#interpreting-synthesisresult)):
 
 ```{code-cell} ipython3
 from mqt.qecc.circuit_synthesis.circuits import CliffordIsometry, CNOTCircuit
@@ -417,7 +425,7 @@ print(circuit_str)
 stim_circ = stim.Circuit(circuit_str)
 reloaded = CliffordIsometry.from_stim_circuit(stim_circ)
 
-print(f"Reloaded: depth={reloaded.depth()}, TQ gates={reloaded.num_two_qubit_gates()}")
+print(f"Reloaded: two-qubit gate depth={reloaded.depth()}, TQ gates={reloaded.num_two_qubit_gates()}")
 reloaded.draw("mpl")
 ```
 
@@ -432,5 +440,5 @@ CSS circuits (returned as `CNOTCircuit`) use the same interface:
 ```{code-cell} ipython3
 cnot_str = str(result.circuit.to_stim_circuit())
 reloaded_cnot = CNOTCircuit.from_stim_circuit(stim.Circuit(cnot_str))
-print(f"Reloaded CSS circuit: depth={reloaded_cnot.depth()}, CNOTs={reloaded_cnot.num_cnots()}")
+print(f"Reloaded CSS circuit: CNOT depth={reloaded_cnot.depth()}, CNOTs={reloaded_cnot.num_cnots()}")
 ```

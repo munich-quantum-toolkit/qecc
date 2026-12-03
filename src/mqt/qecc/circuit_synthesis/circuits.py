@@ -369,10 +369,12 @@ class CliffordIsometry:
         return num_two_qubit_gates(self.to_stim_circuit())
 
     def depth(self) -> int:
-        """Get the depth of the circuit.
+        """Get the two-qubit gate depth of the circuit.
+
+        Only two-qubit gates take a layer. Single-qubit gates and SWAP gates do not count.
 
         Returns:
-            The depth of the circuit.
+            The number of layers of two-qubit gates in the as-soon-as-possible schedule.
         """
         return two_qubit_gate_depth(self.to_stim_circuit())
 
@@ -707,10 +709,10 @@ class CNOTCircuit(CliffordIsometry):
         return len(self.cnots)
 
     def depth(self) -> int:
-        """Get the depth of the circuit.
+        """Get the CNOT depth of the circuit.
 
         Returns:
-            The depth of the circuit.
+            The number of layers of CNOTs in the as-soon-as-possible schedule.
         """
         if self.num_qubits() == 0:
             return 0

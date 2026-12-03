@@ -28,7 +28,7 @@ logical qubits into $n$ physical qubits.
 
 Synthesis and simulation of fault-tolerant and non-fault-tolerant circuits
 preparing logical Pauli eigenstates of arbitrary $[[n,k,d]]$ CSS codes,
-including a search for the front of circuits over depth and size.
+including a search for the front of circuits over depth and operations.
 :::
 
 :::{grid-item-card} Cat State Preparation
