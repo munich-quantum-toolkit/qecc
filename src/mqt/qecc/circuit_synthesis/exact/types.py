@@ -62,8 +62,9 @@ class SynthesisResult:
         Args:
             status: Status of synthesis attempt.
             circuit: Synthesized circuit. None if no circuit was found. A circuit that fails verification is kept.
-            gate_count: Number of gates in circuit.
-            depth: Circuit depth.
+            gate_count: Number of gates in the circuit. Identity and Pauli gates do not count.
+            depth: Depth of the circuit over the gates that ``gate_count`` counts. Single-qubit and two-qubit gates
+                each take one layer. Both values describe the returned circuit for every objective.
             verified: Whether circuit was verified.
             message: Additional information or error message.
             gate_set: Gate set used for synthesis.

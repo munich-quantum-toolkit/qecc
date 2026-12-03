@@ -43,6 +43,15 @@ def two_qubit_zero_state() -> tuple[StabilizerTableau, StabilizerTableau, Stabil
 
 
 @pytest.fixture
+def plus_plus_state() -> tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau]:
+    """|++⟩ state with stabilizers XI and IX."""
+    stabilizers = StabilizerTableau.from_pauli_strings(["XI", "IX"])
+    x_logicals = StabilizerTableau.empty(2)
+    z_logicals = StabilizerTableau.empty(2)
+    return stabilizers, x_logicals, z_logicals
+
+
+@pytest.fixture
 def bell_state() -> tuple[StabilizerTableau, StabilizerTableau, StabilizerTableau]:
     """Bell state |Φ+⟩ = (|00⟩ + |11⟩)/√2 with stabilizers XX and ZZ."""
     stabilizers = StabilizerTableau.from_pauli_strings(["XX", "ZZ"])

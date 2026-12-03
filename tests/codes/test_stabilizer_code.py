@@ -142,6 +142,25 @@ def test_logicals_wrong_length() -> None:
         StabilizerCode(["ZZZZ", "XXXX"], x_logicals=["IXXI"], z_logicals=["ZZ"])
 
 
+def test_positional_logicals_are_deprecated() -> None:
+    """Positional logicals and code size still work in the order Z, X, n, but give a DeprecationWarning."""
+    generators = ["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ"]
+    keyword_code = StabilizerCode(generators, 3, z_logicals=["ZZZZZ"], x_logicals=["XXXXX"], n=5)
+    with pytest.warns(DeprecationWarning, match="Pass them by keyword"):
+        positional_code = StabilizerCode(generators, 3, ["ZZZZZ"], ["XXXXX"], 5)
+    assert positional_code.z_logicals == keyword_code.z_logicals
+    assert positional_code.x_logicals == keyword_code.x_logicals
+    assert positional_code.n == 5
+
+
+def test_positional_logicals_reject_conflicts() -> None:
+    """A value given by position and by keyword, or a sixth positional argument, raises TypeError."""
+    with pytest.raises(TypeError, match="multiple values for argument 'z_logicals'"):
+        StabilizerCode(["XX", "ZZ"], 1, [], z_logicals=[], x_logicals=[])
+    with pytest.raises(TypeError, match="at most 5 positional arguments"):
+        StabilizerCode(["XX", "ZZ"], 1, [], [], 2, 2)
+
+
 def test_commuting_logicals() -> None:
     """Test that an error is raised if the logicals commute."""
     with pytest.raises(InvalidStabilizerCodeError):
