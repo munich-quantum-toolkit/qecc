@@ -7,9 +7,15 @@
 
 """Utilities for quantum circuit compilation: random circuit generation, code-switch analysis, node parsing, and placeholder insertion."""
 
-from qiskit import QuantumCircuit
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from qiskit.converters import circuit_to_dag
 from qiskit.dagcircuit import DAGOpNode
+
+if TYPE_CHECKING:
+    from qiskit import QuantumCircuit
 
 
 def naive_switching(circuit: QuantumCircuit) -> tuple[int, list[str | None]]:
@@ -111,15 +117,14 @@ def insert_switch_placeholders(
         `(q, k)` will be inserted after global layer `k`.
     placeholder_depth : int, optional
         Virtual depth (single-qubit layers) the placeholder should represent.
-    expand_placeholder : bool, optional
-        If True, expand each placeholder into `placeholder_depth` calls to
-        `QuantumCircuit.id(qubit)` so that `QuantumCircuit.depth()` increases.
-        If False, append a single `SwitchGate` marker (informational only).
+        Each placeholder consists of `placeholder_depth` identity gates, so that
+        `QuantumCircuit.depth()` increases.
 
     Returns:
     -------
     QuantumCircuit
-        New circuit with placeholders inserted.
+        New circuit with placeholders inserted. The new circuit keeps the qubits, classical bits,
+        registers, global phase and metadata of the original circuit.
     """
     # Build DAG and layers
     dag = circuit_to_dag(circuit)
@@ -136,14 +141,14 @@ def insert_switch_placeholders(
     for depths in placeholders_by_qubit.values():
         depths.sort()
 
-    # Prepare output circuit with same registers
-    new_qc = QuantumCircuit(*circuit.qregs, *circuit.cregs, name=circuit.name + "_with_switches")
+    # Prepare an empty output circuit with the same bits, registers, global phase and metadata
+    new_qc = circuit.copy_empty_like(name=circuit.name + "_with_switches")
 
     # Track which placeholders we already inserted
     inserted_placeholders: dict[int, set[int]] = {q: set() for q in placeholders_by_qubit}
 
     def _append_placeholder_on_qubit(q_index: int, depth_equiv: int) -> None:
-        """Append a placeholder (either expanded ids or a SwitchGate) on the qubit."""
+        """Append a placeholder of identity gates on the qubit."""
         qubit = circuit.qubits[q_index]
         # append id several times so `.depth()` counts them
         for _ in range(max(1, int(depth_equiv))):

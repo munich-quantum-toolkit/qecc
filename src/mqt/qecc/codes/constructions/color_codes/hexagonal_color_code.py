@@ -20,7 +20,14 @@ class HexagonalColorCode(ColorCode):
     """Hexagonal Color Code."""
 
     def __init__(self, distance: int) -> None:
-        """Hexagonal Color Code initialization from base class."""
+        """Hexagonal Color Code initialization from base class.
+
+        Args:
+            distance: Distance of the code. Must be an odd integer of at least 3.
+
+        Raises:
+            InvalidDistanceError: If the distance is even or smaller than 3.
+        """
         super().__init__(lattice_type=LatticeType.HEXAGON, distance=distance)
 
     def add_qubits(self) -> None:

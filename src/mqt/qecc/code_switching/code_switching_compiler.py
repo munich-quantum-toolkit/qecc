@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import networkx as nx
+from qiskit.circuit import Gate
 from qiskit.converters import circuit_to_dag
 
 if TYPE_CHECKING:
@@ -49,11 +50,13 @@ class MinimalCodeSwitchingCompiler:
     gate_set_source : set[str]
         Set of gate types supported by code A (e.g., 2D Color Code).
         This gate set is associated with the source node.
-        Should be provided as a set of strings, e.g., {"H", "CNOT"}.
+        Should be provided as a set of Qiskit gate names, e.g., {"H", "CX"}.
+        The compiler stores the names in upper case, so {"h", "cx"} is equivalent.
     gate_set_sink : set[str]
         Set of gate types supported by code B (e.g., 3D Surface Code).
         This gate set is associated with the sink node.
-        Should be provided as a set of strings, e.g., {"T", "CNOT"}.
+        Should be provided as a set of Qiskit gate names, e.g., {"T", "CX"}.
+        The compiler stores the names in upper case, so {"t", "cx"} is equivalent.
     common_gates : set[str]
         Set of gate types that can be performed transversally in both codes.
     config : CompilerConfig
@@ -75,15 +78,21 @@ class MinimalCodeSwitchingCompiler:
         else:
             self.config = config
 
-        self.gate_set_source = gate_set_code_source
-        self.gate_set_sink = gate_set_code_sink
+        self.gate_set_source = {gate.upper() for gate in gate_set_code_source}
+        self.gate_set_sink = {gate.upper() for gate in gate_set_code_sink}
         self.common_gates = self._get_common_gates()
-        self.G: nx.DiGraph = nx.DiGraph()
         self.source: str = "SRC"
         self.sink: str = "SNK"
+        self.G: nx.DiGraph = nx.DiGraph()
+        self._reset_graph()
+        self.base_unary_capacity: float = self.config.default_temporal_edge_capacity * self.config.edge_capacity_ratio
+        self._bias_capacity: float = self.base_unary_capacity
+
+    def _reset_graph(self) -> None:
+        """Replace the graph with a graph that holds only the source and sink nodes."""
+        self.G = nx.DiGraph()
         self.G.add_node(self.source)
         self.G.add_node(self.sink)
-        self.base_unary_capacity: float = self.config.default_temporal_edge_capacity * self.config.edge_capacity_ratio
 
     def _get_common_gates(self) -> set[str]:
         """Return the set of gates that can be performed transversally in both codes."""
@@ -95,7 +104,7 @@ class MinimalCodeSwitchingCompiler:
         Parameters
         ----------
         gate_type : str
-            The gate type (e.g., "H", "T", "CNOTc", "CNOTt").
+            The gate type (e.g., "H", "T", "CX").
         qubit : int
             Index of the qubit the gate acts on.
         depth : int
@@ -185,32 +194,44 @@ class MinimalCodeSwitchingCompiler:
         self._add_edge_with_capacity(u, v, capacity=capacity, edge_type="temporal", bidirectional=bidirectional)
 
     def _add_bias_edges(self, node_id: str, biased_code: str | None = None) -> None:
-        """Add biased_code bias edges to the terminal nodes slightly preferring one code over the other.
+        """Add bias edges between a node and the terminal nodes that slightly prefer one code over the other.
+
+        Each bias edge has a capacity of ``self._bias_capacity`` or twice this value.
+        ``build_from_qiskit`` divides ``base_unary_capacity`` by the number of biased nodes to get
+        ``self._bias_capacity``.
+        Thus, the cut bias edges of two cuts differ in total capacity by at most ``base_unary_capacity``.
+        This value is smaller than the capacity of one temporal edge, so the bias selects between cuts
+        with the minimal number of switches and does not add switches.
+        This argument assumes the full capacity on each temporal edge. With ``idle_bonus=True``,
+        the idle bonus lowers the capacity of a temporal edge by less than
+        ``default_temporal_edge_capacity / total_edges``.
 
         Parameters
         ----------
-        biased_code : float
-            Capacity of the biased_code edges to be added.
+        node_id : str
+            Identifier of the node that gets the bias edges.
+        biased_code : str, optional
+            The preferred code, "SRC" or "SNK". Default is ``self.config.biased_code``.
         """
         if biased_code is None:
             biased_code = self.config.biased_code
         if biased_code == "SRC":
-            self._add_edge_with_capacity(
-                self.source, node_id, capacity=2.0 * self.base_unary_capacity, edge_type="bias"
-            )
-            self._add_edge_with_capacity(self.sink, node_id, capacity=self.base_unary_capacity, edge_type="bias")
+            self._add_edge_with_capacity(self.source, node_id, capacity=2.0 * self._bias_capacity, edge_type="bias")
+            self._add_edge_with_capacity(self.sink, node_id, capacity=self._bias_capacity, edge_type="bias")
         elif biased_code == "SNK":
-            self._add_edge_with_capacity(self.source, node_id, capacity=self.base_unary_capacity, edge_type="bias")
-            self._add_edge_with_capacity(self.sink, node_id, capacity=2.0 * self.base_unary_capacity, edge_type="bias")
+            self._add_edge_with_capacity(self.source, node_id, capacity=self._bias_capacity, edge_type="bias")
+            self._add_edge_with_capacity(self.sink, node_id, capacity=2.0 * self._bias_capacity, edge_type="bias")
 
-    def compute_idle_bonus(self, previous_depth: int, current_depth: int, total_edges: int) -> float:
+    def compute_idle_bonus(
+        self, previous_depth: int, current_depth: int, total_edges: int, base_capacity: float = 1.0
+    ) -> float:
         """Compute a normalized bonus (capacity reduction) for idling qubits.
 
-        Formula: idle_time / (total_edges * (idle_time + 1))
+        Formula: base_capacity * idle_time / (total_edges * (idle_time + 1))
 
-        This creates a 'micro-bias'. It ensures that the bonus is always
-        significantly smaller than the base capacity, acting only as a
-        tie-breaker for the min-cut algorithm rather than forcing a cut.
+        This creates a 'micro-bias'. The bonus is always smaller than
+        ``base_capacity / total_edges``, so it never reduces an edge to zero capacity.
+        It acts only as a tie-breaker for the min-cut algorithm rather than forcing a cut.
 
         Parameters
         ----------
@@ -220,6 +241,8 @@ class MinimalCodeSwitchingCompiler:
             The depth index of the current active gate.
         total_edges : int
             The total count of temporal edges (qubit-operations) in the circuit.
+        base_capacity : float, optional
+            The capacity of the edge that gets the bonus. Default is 1.0.
 
         Returns:
         -------
@@ -234,7 +257,7 @@ class MinimalCodeSwitchingCompiler:
         if total_edges == 0:
             return 0.0
 
-        return idle_length / (total_edges * (idle_length + 1))
+        return base_capacity * idle_length / (total_edges * (idle_length + 1))
 
     def _edge_capacity_with_idle_bonus(
         self, depths: list[int], total_edges: int, base_capacity: float | None = None
@@ -263,8 +286,8 @@ class MinimalCodeSwitchingCompiler:
             return base_capacity
 
         prev_depth, curr_depth = depths[-2], depths[-1]
-        bonus = self.compute_idle_bonus(prev_depth, curr_depth, total_edges)
-        return max(0.0, base_capacity - bonus)
+        bonus = self.compute_idle_bonus(prev_depth, curr_depth, total_edges, base_capacity=base_capacity)
+        return base_capacity - bonus
 
     def build_from_qiskit(
         self,
@@ -274,7 +297,9 @@ class MinimalCodeSwitchingCompiler:
         code_bias: bool = False,
         idle_bonus: bool = False,
     ) -> None:
-        """Construct the code-switch graph generically.
+        """Construct the code-switch graph of a circuit.
+
+        Each call replaces the graph of an earlier call.
 
         Parameters
         ----------
@@ -289,18 +314,29 @@ class MinimalCodeSwitchingCompiler:
             A dict mapping multi-qubit gate names (e.g., "CX") to direction tuples
             (e.g., ("SNK", "SRC")) specifying which code the control and target
             qubits should be in for one-way transversal execution.
+            The gate names are case-insensitive.
             If a common multi-qubit gate is NOT in this dict, it is assumed
             both qubits must be in the same code (bidirectional infinite edges).
+
+        Raises:
+        ------
+        ValueError
+            If the circuit contains a gate that is in neither gate set.
+            Identity gates and non-gate instructions such as measurements, resets and barriers are allowed in both codes.
         """
-        if one_way_gates is None:
-            one_way_gates = {}
+        one_way_gates = {} if one_way_gates is None else {gate.upper(): d for gate, d in one_way_gates.items()}
+        self._reset_graph()
 
         dag = circuit_to_dag(circuit)
         layers = list(dag.layers())
 
         total_temporal_edges = 0
+        num_biased_nodes = 0
         for node in dag.op_nodes():
             total_temporal_edges += len(node.qargs)
+            if node.name.upper() in self.common_gates and len(node.qargs) > 1:
+                num_biased_nodes += len(node.qargs)
+        self._bias_capacity = self.base_unary_capacity / max(1, num_biased_nodes)
 
         qubit_activity: dict[int, list[int]] = {q: [] for q in range(circuit.num_qubits)}
         qubit_last_node: list[str | None] = [None] * circuit.num_qubits
@@ -334,6 +370,14 @@ class MinimalCodeSwitchingCompiler:
         """Handle node creation, temporal edges, and code constraints for a single gate."""
         qubits_indices = [circuit.find_bit(q).index for q in node.qargs]
         gate_type = node.name.upper()
+        if (
+            isinstance(node.op, Gate)
+            and gate_type != "ID"
+            and gate_type not in self.gate_set_source
+            and gate_type not in self.gate_set_sink
+        ):
+            msg = f"Gate '{node.name}' is in neither gate set."
+            raise ValueError(msg)
 
         current_step_nodes = []
 

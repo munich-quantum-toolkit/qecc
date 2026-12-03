@@ -21,7 +21,11 @@ class SquareOctagonColorCode(ColorCode):
         This class can be used to generate the parity check matrix of 4.8.8 triangular colour code.
         This code has parameters [n, k, d] = [1/2*d**2 + d - 1/2, 1, d].
 
-        param:  distance: Distance of the code to generate. Must be an odd integer.
+        Args:
+            distance: Distance of the code to generate. Must be an odd integer of at least 3.
+
+        Raises:
+            InvalidDistanceError: If the distance is even or smaller than 3.
         """
         # additionally to ancilla_qubits (on squares) we have the ones on octagons
         self.octagon_ancilla_qubits: set[tuple[int, int]] = set()

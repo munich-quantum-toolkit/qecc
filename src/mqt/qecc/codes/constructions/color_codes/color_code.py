@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...core.css_code import CSSCode
+from ..rotated_surface_code import InvalidDistanceError
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -31,7 +32,18 @@ class ColorCode(CSSCode):
     """A base class for color codes on a three-valent, three-colourable lattice."""
 
     def __init__(self, distance: int, lattice_type: LatticeType) -> None:
-        """Initialize the color code."""
+        """Initialize the color code.
+
+        Args:
+            distance: Distance of the code. Must be an odd integer of at least 3.
+            lattice_type: The type of lattice used for the color code.
+
+        Raises:
+            InvalidDistanceError: If the distance is even or smaller than 3.
+        """
+        if distance < 3 or distance % 2 == 0:
+            msg = f"Distance must be an odd integer of at least 3, got {distance}."
+            raise InvalidDistanceError(msg)
         self.distance = distance
         self.ancilla_qubits: set[tuple[int, int]] = set()
         self.data_qubits: set[tuple[int, int]] = set()
