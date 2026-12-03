@@ -56,12 +56,21 @@ def check_num_gates(terminal_pairs: Sequence[pos | tuple[pos, pos]], schedule: A
     return len(gates_schedule) == len(terminal_pairs)
 
 
-def random_initial_state(n_qubits: int) -> stim.Circuit:
-    """Creates some random circuit in stim for a random initial state."""
+def random_initial_state(n_qubits: int, seed: int = 0) -> stim.Circuit:
+    """Creates some random circuit in stim for a random initial state.
+
+    Args:
+        n_qubits: The number of qubits.
+        seed: The seed of the random Pauli choice, so that the checks give the same result in every run.
+
+    Returns:
+        A circuit that applies one random Pauli to each qubit.
+    """
+    rng = random.Random(seed)  # ruff:ignore[suspicious-non-cryptographic-random-usage]
     c = stim.Circuit()
     for q in range(n_qubits):
         # choose a random Pauli: I, X, Y, Z
-        p = random.choice(["I", "X", "Y", "Z"])  # ruff:ignore[suspicious-non-cryptographic-random-usage]
+        p = rng.choice(["I", "X", "Y", "Z"])
         if p != "I":
             c.append(p, [q])
     return c
@@ -289,7 +298,7 @@ def check_path_on_logical(schedule: Any) -> bool:  # ruff:ignore[any-type]
     return True
 
 
-def test_times_t_gates_opt(schedule: Any, t: int, factories: list[pos]) -> bool:  # ruff:ignore[any-type]
+def check_times_t_gates_opt(schedule: Any, t: int, factories: list[pos]) -> bool:  # ruff:ignore[any-type]
     """Checks whether the t timestamps make sense in a finished schedule (opt).
 
     Only the vdp_dict per layer is checked here, the trees are not considered.
@@ -315,7 +324,7 @@ def test_times_t_gates_opt(schedule: Any, t: int, factories: list[pos]) -> bool:
     return True
 
 
-def test_times_t_gates_st(vdp_layers: list[VdpDict], t: int, factories: list[pos]) -> bool:
+def check_times_t_gates_st(vdp_layers: list[VdpDict], t: int, factories: list[pos]) -> bool:
     """Checks whether the t timestamps make sense in a finished vdp layeyrs (st)."""
     factory_times = dict.fromkeys(factories, t)
     for vdp_dict in vdp_layers:
