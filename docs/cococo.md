@@ -272,3 +272,90 @@ The flexibility of logical operators in the color codes allows more freedom in a
 compared to the surface codes. By specifying the position of the auxiliary qubit during the CNOT gate, one can further reduce the routed depth. The functions for this `fine-grained` routing is again in BasicRouter. 
 
 ## Selected Examples
+
+### fine-grained routing
+
+The setting of fine-grained routing is similar as previous. 
+
+
+```{code-cell} ipython3
+import mqt.qecc.cococo.utils_routing as utils
+from mqt.qecc.cococo import circuit_construction, layouts
+
+layout_type = "triple"
+m = 2
+n = 2
+factories = []
+remove_edges = False
+g, data_qubit_locs, factory_ring = layouts.gen_layout_scalable(layout_type, m, n, factories, remove_edges)
+layout = dict(enumerate(data_qubit_locs)) 
+
+q = len(data_qubit_locs)
+j = 8 #the number of gates per logical layer
+num_gates = q * 2
+dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
+    j,
+    q,
+    num_gates,
+)
+
+#randomly chosen circuit:
+pairs = [(8, 13), (15, 2), (9, 10), (0, 3), (23, 20), (1, 19), (4, 6), (22, 5), (13, 20), (2, 1), (10, 6), (0, 3), (23, 15), (9, 19), (5, 4), (8, 22), (3, 20), (1, 19), (6, 10), (4, 0), (2, 15), (22, 9), (13, 5), (8, 23), (3, 1), (8, 19)]
+terminal_pairs = layouts.translate_layout_circuit(pairs, layout)
+router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t=t, metric = "exact", use_dag = True)
+layers = router.split_layer_terminal_pairs(terminal_pairs)
+
+```
+The main difference is that we specify the maximum number of overlaps per component by `max_overlap`:
+
+```{code-cell} ipython3
+max_overlap = 5
+router = utils.TeleportationRouter(g, data_qubit_locs, factories, valid_path="cc", t=t, metric="exact" use_dag=True, seed=1)
+router.find_total_fine_grained_vdp_dyn(layers, None, None, max_overlap = max_overlap, layout = layout, testing = True)
+```
+
+Later, we can combine the fine-grained scheme with movable logical qubit:
+
+
+```{code-cell} ipython3
+max_iters = 100
+T_start = 100.0
+T_end = 0.1
+alpha = 0.95
+t=4 #mock value for cnot circuit
+radius = 10
+k_lookahead = 5
+steiner_init_type = "full_random"
+jump_harvesting = True
+reduce_steiner = False
+idle_move_type = "later"
+
+
+router = utils.TeleportationRouter(g, data_qubit_locs, factories, valid_path="cc", t=t, metric="exact", use_dag = True, seed = 1)
+schedule, _ = router.optimize_layers(
+    terminal_pairs,
+    layout,
+    max_iters,
+    T_start,
+    T_end,
+    alpha,
+    radius = radius,
+    k_lookahead = k_lookahead,
+    steiner_init_type = steiner_init_type,
+    jump_harvesting = jump_harvesting,
+    reduce_steiner = reduce_steiner,
+    idle_move_type = idle_move_type,
+    reduce_init_steiner = True,
+    vdp_type = "fine",
+    max_overlap = max_overlap,
+    stimtest = True,
+)
+
+print("Len of schedule (fg+sa): ", len(schedule))
+```
+
+Using movable logical qubit further reduce the routed depth by the fine-grained scheme.
+
+```{code-cell} ipython3
+print("Reduction Delta: ", len(vdp_layers) - len(schedule))
+```
