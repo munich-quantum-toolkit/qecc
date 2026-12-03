@@ -301,7 +301,8 @@ def test_two_stage_analog_tg_uses_channel_of_error_type(
 ) -> None:
     """Two-stage analog Tanner graph decoding uses the X+Y channel for X errors and the Z+Y channel for Z errors.
 
-    The noise is biased towards X errors, so the two channels differ.
+    The noise is biased towards X errors, so the two channels differ. The decoder thresholds the analog syndrome, so a
+    syndrome with only positive values gives no correction.
     """
     monkeypatch.chdir(tmp_path)
     hx, hz = toric_code_checks
@@ -330,15 +331,60 @@ def test_two_stage_analog_tg_uses_channel_of_error_type(
     z_channel = sim.z_bit_err_channel + sim.y_bit_err_channel
     assert not np.allclose(x_channel, z_channel)
 
-    # All checks are satisfied, in the {-1, +1} notation of the analog syndrome.
-    sim._two_stage_decoding(  # ruff:ignore[private-member-access]
-        x_syndrome_w_err=np.ones(hz.shape[0]), z_syndrome_w_err=np.ones(hx.shape[0])
+    # All checks are satisfied, in the {-1, +1} notation of the analog syndrome with Gaussian noise.
+    noisy_satisfied = [1.0, 0.4, 1.3]
+    x_decoded, z_decoded = sim._two_stage_decoding(  # ruff:ignore[private-member-access]
+        x_syndrome_w_err=np.resize(noisy_satisfied, hz.shape[0]),
+        z_syndrome_w_err=np.resize(noisy_satisfied, hx.shape[0]),
     )
+
+    assert not np.any(x_decoded)
+    assert not np.any(z_decoded)
 
     assert sim.x_abpd is not None
     assert sim.z_abpd is not None
     assert np.allclose(np.asarray(sim.x_abpd.channel_probs)[:n], x_channel)
     assert np.allclose(np.asarray(sim.z_abpd.channel_probs)[:n], z_channel)
+
+
+@pytest.mark.parametrize("single_stage", [True, False])
+def test_analog_tg_without_syndrome_noise(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]],
+    single_stage: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Analog Tanner graph decoding without syndrome noise gives no correction for a zero syndrome."""
+    monkeypatch.chdir(tmp_path)
+    hx, hz = toric_code_checks
+    sim = SingleShotSimulator(
+        codename="toric3",
+        per=0.05,
+        ser=0.0,
+        single_stage=single_stage,
+        seed=1,
+        bias=np.array([1.0, 1.0, 1.0]),
+        x_meta=False,
+        z_meta=False,
+        sus_th_depth=1,
+        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        code_params={"n": hx.shape[1], "k": 2},
+        hx=hx,
+        hz=hz,
+        mx=None,
+        mz=None,
+        lx=None,
+        lz=None,
+        analog_tg=True,
+    )
+    x_syndrome_w_err, z_syndrome_w_err = sim._get_noisy_syndrome(  # ruff:ignore[private-member-access]
+        x_syndrome=np.zeros(hz.shape[0], dtype=np.int32), z_syndrome=np.zeros(hx.shape[0], dtype=np.int32)
+    )
+    decode = sim._single_stage_decoding if single_stage else sim._two_stage_decoding  # ruff:ignore[private-member-access]
+    x_decoded, z_decoded = decode(x_syndrome_w_err, z_syndrome_w_err)
+
+    assert not np.any(x_decoded)
+    assert not np.any(z_decoded)
 
 
 def test_analog_info_is_rejected(

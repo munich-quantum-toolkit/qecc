@@ -179,7 +179,6 @@ docstring-code-format = true
   "E402", # Allow imports to appear anywhere in Jupyter notebooks
   "I002", # Allow missing `from __future__ import annotations` import
 ]
-"*/cc_decoder/plots.py" = [ "T201" ]
 "scripts/*" = [ "T201" ]
 "lifted_hgp.py" = [ "EXE002" ]
 

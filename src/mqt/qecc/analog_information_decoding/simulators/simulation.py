@@ -31,7 +31,6 @@ from ..utils.simulation_utils import (
     get_binary_from_analog,
     get_noisy_analog_syndrome,
     get_sigma_from_syndr_er,
-    get_signed_from_binary,
     get_virtual_check_init_vals,
     is_logical_err,
     write_results,
@@ -123,7 +122,6 @@ class SingleShotSimulator:
             self.Mz = mz
 
         self.n = self.Hx.shape[1]  # m==shape[0] ambiguous for Hx, Hz, better use their shape directly
-        self.check_input()
         # load logicals if possible
         if lx is not None and lz is not None:
             self.lx = lx
@@ -154,7 +152,7 @@ class SingleShotSimulator:
         self.z_syndr_error_channel = full_z_syndr_err_chnl[2] + full_z_syndr_err_chnl[1]  # z+y
 
         # if we want to decode with analog syndrome noise and an analog decoder
-        if self.analog_info or self.analog_tg:
+        if self.analog_tg:
             self.sigma_x = get_sigma_from_syndr_er(self.x_syndr_error_channel[0])
             self.sigma_z = get_sigma_from_syndr_er(self.z_syndr_error_channel[0])
         else:  # hard syndrome noise has no standard deviation
@@ -172,12 +170,6 @@ class SingleShotSimulator:
             self._two_stage_setup()
 
         self._total_decoding_time = 0.0
-
-    def check_input(self) -> None:
-        """Check initialization parameters for consistency."""
-        if self.analog_tg is True and self.analog_info is True:
-            msg = "analog_tg and analog_info cannot be both True"
-            raise ValueError(msg)
 
     def _single_sample(self) -> tuple[bool, bool]:
         """Simulates a single sample for a given sustainable threshold depth."""
@@ -260,18 +252,26 @@ class SingleShotSimulator:
         x_syndrome: NDArray[np.int32],
         z_syndrome: NDArray[np.int32],
     ) -> tuple[NDArray[Any], NDArray[Any]]:
+        """Add syndrome noise to the perfect binary syndromes.
+
+        With ``analog_tg``, the noisy syndromes are analog: +1 for a satisfied check, -1 for a violated check, plus
+        Gaussian noise. Without ``analog_tg``, the noisy syndromes are binary.
+        """
         x_syndrome_w_err: NDArray[Any]
         z_syndrome_w_err: NDArray[Any]
 
-        if not math.isclose(self.syndr_err_rate, 0.0):
-            if self.analog_info or self.analog_tg:  # analog syndrome error with converted sigma
+        if self.analog_tg:
+            if math.isclose(self.syndr_err_rate, 0.0):  # map 0 to +1 and 1 to -1 without noise
+                x_syndrome_w_err = (1.0 - 2.0 * x_syndrome).astype(np.float64)
+                z_syndrome_w_err = (1.0 - 2.0 * z_syndrome).astype(np.float64)
+            else:  # analog syndrome error with converted sigma
                 x_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=x_syndrome, sigma=self.sigma_x, rng=self.rng)
                 z_syndrome_w_err = get_noisy_analog_syndrome(perfect_syndr=z_syndrome, sigma=self.sigma_z, rng=self.rng)
-            else:  # usual pauli error channel syndrome error
-                x_syndrome_err = generate_syndr_err(channel_probs=self.x_syndr_error_channel, rng=self.rng)
-                x_syndrome_w_err = (x_syndrome + x_syndrome_err) % 2
-                z_syndrome_err = generate_syndr_err(channel_probs=self.z_syndr_error_channel, rng=self.rng)
-                z_syndrome_w_err = (z_syndrome + z_syndrome_err) % 2
+        elif not math.isclose(self.syndr_err_rate, 0.0):  # usual pauli error channel syndrome error
+            x_syndrome_err = generate_syndr_err(channel_probs=self.x_syndr_error_channel, rng=self.rng)
+            x_syndrome_w_err = (x_syndrome + x_syndrome_err) % 2
+            z_syndrome_err = generate_syndr_err(channel_probs=self.z_syndr_error_channel, rng=self.rng)
+            z_syndrome_w_err = (z_syndrome + z_syndrome_err) % 2
         else:
             x_syndrome_w_err = np.copy(x_syndrome)
             z_syndrome_w_err = np.copy(z_syndrome)
@@ -378,13 +378,7 @@ class SingleShotSimulator:
                 sigma=sigma,
             )
         else:
-            meta_syndr: NDArray[np.int_] | NDArray[np.float64]
-            if self.analog_info:
-                meta_bin = (meta_pcm @ get_binary_from_analog(syndrome_w_err)) % 2
-                meta_syndr = get_signed_from_binary(meta_bin)  # for AI decoder we need {-1,+1} syndrome as input
-            else:
-                meta_syndr = (meta_pcm @ syndrome_w_err) % 2
-
+            meta_syndr = (meta_pcm @ syndrome_w_err) % 2
             ss_syndr = np.hstack((syndrome_w_err, meta_syndr))
             # only first n bit are data, the other are virtual nodes and can be discarded for estimate
             decoded = ss_bpd.decode(ss_syndr)[: self.n]
@@ -436,7 +430,7 @@ class SingleShotSimulator:
                 m_bp=self.mz_bp,
             )
         else:
-            z_syndrome_repaired = np.copy(z_syndrome_w_err).astype(np.int32)
+            z_syndrome_repaired = self._get_hard_syndrome(z_syndrome_w_err)
 
         if self.z_meta and self.Mz is not None:
             x_syndrome_repaired = self._meta_code_decoding(
@@ -445,7 +439,7 @@ class SingleShotSimulator:
                 m_bp=self.mx_bp,
             )
         else:
-            x_syndrome_repaired = np.copy(x_syndrome_w_err).astype(np.int32)
+            x_syndrome_repaired = self._get_hard_syndrome(x_syndrome_w_err)
 
         if self.analog_tg:  # decode with analog tg method - update channel probs to init analog nodes
             x_decoded = self._analog_tg_decoding(
@@ -476,14 +470,11 @@ class SingleShotSimulator:
     ) -> NDArray[np.int32]:
         """Decodes the noisy syndrome using the meta code.
 
-        If analog_info or analog_tg is activated the analog syndrome is thresholded to binary to be able to use
+        If analog_tg is activated the analog syndrome is thresholded to binary to be able to use
         the meta code. The binary syndrome is repaired according to the meta code and a binary,
         repaired syndrome is returned.
         """
-        if self.analog_info or self.analog_tg:
-            syndrome_w_err_binary = get_binary_from_analog(syndrome_w_err)
-        else:
-            syndrome_w_err_binary = np.copy(syndrome_w_err)
+        syndrome_w_err_binary = self._get_hard_syndrome(syndrome_w_err)
 
         meta_syndrome = (meta_pcm @ syndrome_w_err_binary) % 2
         meta_decoded = m_bp.decode(meta_syndrome)
@@ -491,6 +482,16 @@ class SingleShotSimulator:
         syndrome_w_err_binary %= 2
 
         return syndrome_w_err_binary.astype(np.int32)
+
+    def _get_hard_syndrome(self, syndrome_w_err: NDArray[Any]) -> NDArray[np.int32]:
+        """Return a binary copy of the noisy syndrome.
+
+        With ``analog_tg``, the noisy syndrome is analog, so this method thresholds it. Otherwise, the noisy syndrome
+        is already binary.
+        """
+        if self.analog_tg:
+            return get_binary_from_analog(syndrome_w_err)
+        return np.array(syndrome_w_err, dtype=np.int32)
 
     def _analog_tg_decoding(
         self,
@@ -544,8 +545,6 @@ class SingleShotSimulator:
             self.ss_x_bpd = self.get_decoder(
                 pcm=self.ss_z_pcm,
                 channel_probs=np.hstack((x_err_channel, self.x_syndr_error_channel)),
-                # sigma=self.sigma_x,
-                # analog_info=self.analog_info,
             )
 
         if self.analog_tg:
@@ -553,17 +552,12 @@ class SingleShotSimulator:
                 pcm=self.z_apcm,
                 # second part dummy, needs to be updated for each syndrome
                 channel_probs=np.hstack((x_err_channel, np.zeros(self.Hz.shape[0]))),
-                # cutoff=self.cutoff,
-                # analog_info=False,
-                # sigma not needed, since we apply BPOSD
             )
         else:
             self.x_abpd = None
         self.x_bpd = self.get_decoder(
             pcm=self.Hz,
             channel_probs=x_err_channel,
-            # cutoff=self.cutoff,
-            # analog_info=self.analog_info,
         )
 
         z_err_channel = self.z_bit_err_channel + self.y_bit_err_channel
@@ -571,9 +565,6 @@ class SingleShotSimulator:
             self.ss_z_bpd = self.get_decoder(
                 pcm=self.ss_x_pcm,
                 channel_probs=np.hstack((z_err_channel, self.z_syndr_error_channel)),
-                # cutoff=self.cutoff,
-                # analog_info=self.analog_info,
-                # sigma=self.sigma_z,
             )
 
         if self.analog_tg:
@@ -581,18 +572,12 @@ class SingleShotSimulator:
                 pcm=self.x_apcm,
                 # second part dummy, needs to be updated for each syndrome
                 channel_probs=np.hstack((z_err_channel, np.zeros(self.Hx.shape[0]))),
-                # cutoff=self.cutoff,
-                # analog_info=self.analog_info,
-                # sigma not needed, since we apply BPOSD
             )
         else:
             self.z_abpd = None
         self.z_bpd = self.get_decoder(
             pcm=self.Hx,
             channel_probs=z_err_channel,
-            # cutoff=self.cutoff,
-            # analog_info=self.analog_info,
-            # sigma=self.sigma_z,
         )
 
     def _two_stage_setup(
@@ -610,8 +595,6 @@ class SingleShotSimulator:
             self.mx_bp = self.get_decoder(
                 pcm=self.Mz,
                 channel_probs=self.x_syndr_error_channel,
-                # cutoff=self.cutoff,
-                # analog_info=False,  # =False and sigma not needed, since we don't have soft info for meta code
             )
 
         # used to decode errors in Hx
@@ -619,8 +602,6 @@ class SingleShotSimulator:
             self.mz_bp = self.get_decoder(
                 pcm=self.Mx,
                 channel_probs=self.z_syndr_error_channel,
-                # cutoff=self.cutoff,
-                # analog_info=False,  # =False and sigma not needed, since we don't have soft info for meta code
             )
 
         x_err_channel = self.x_bit_err_channel + self.y_bit_err_channel
@@ -629,15 +610,10 @@ class SingleShotSimulator:
                 pcm=self.z_apcm,
                 channel_probs=np.hstack((x_err_channel, np.zeros(self.Hz.shape[0]))),
                 # second part dummy, needs to be updated for each syndrome
-                # cutoff=self.cutoff,
-                # analog_info=self.analog_info,
-                # sigma not needed, since we apply BPOSD
             )
         self.x_bpd = self.get_decoder(
             pcm=self.Hz,
             channel_probs=x_err_channel,
-            # cutoff=self.cutoff,
-            # analog_info=self.analog_info,
         )
 
         z_err_channel = self.z_bit_err_channel + self.y_bit_err_channel
@@ -646,25 +622,16 @@ class SingleShotSimulator:
                 pcm=self.x_apcm,
                 # second part dummy, needs to be updated for each syndrome
                 channel_probs=np.hstack((z_err_channel, np.zeros(self.Hx.shape[0]))),
-                # cutoff=self.cutoff,
-                # analog_info=self.analog_info,
-                # sigma not needed, since we apply BPOSD
             )
         self.z_bpd = self.get_decoder(
             pcm=self.Hx,
             channel_probs=z_err_channel,
-            # cutoff=self.cutoff,
-            # analog_info=self.analog_info,
-            # sigma not needed, since we don't have analog info for meta code
         )
 
     def get_decoder(
         self,
         pcm: NDArray[np.int32],
         channel_probs: NDArray[np.float64],
-        # cutoff: int = 0,
-        # sigma: float = 0.0,
-        # analog_info: bool = False,
     ) -> Any:  # ruff:ignore[any-type]
         """Initialize a BP+OSD decoder for the given check matrix and channel probabilities."""
         return BpOsdDecoder(

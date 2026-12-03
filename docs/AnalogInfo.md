@@ -57,7 +57,9 @@ This module contains functionality needed throughout different simulation types.
 
 ### Dependencies
 
-The used BP+OSD implementation, as well as our implementation of the
-soft-syndrome minimum-sum decoder are provided in the ldpc2 package a
-preliminary beta version of which is available on github
-{cite:labelpar}`roffe2023ldpc`.
+The simulators use the BP+OSD decoder of the ldpc package
+{cite:labelpar}`roffe2023ldpc`. MQT QECC does not implement the soft-syndrome
+minimum-sum decoder of {cite:labelpar}`berent2023analog`. The simulators decode
+analog syndromes with analog Tanner graph decoding. The
+{code}`SingleShotSimulator` and the {code}`QssSimulator` use it if
+{code}`analog_tg=True`.
