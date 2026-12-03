@@ -82,6 +82,11 @@ class StabilizerCode:
         Raises:
             TypeError: If more than five arguments are given by position, or if an argument is given both by position
                 and by keyword.
+            ValueError: If ``generators`` is empty and ``n`` is not given.
+            InvalidStabilizerCodeError: If the input does not define a valid stabilizer code. For example, ``n`` does
+                not match the width of the generators, ``distance`` is not positive, only one of ``z_logicals`` and
+                ``x_logicals`` is given, or the generators do not commute. ``InvalidStabilizerCodeError`` is a
+                subclass of ``ValueError``.
         """
         if args:
             z_logicals, x_logicals, n = _deprecated_positional_arguments(args, z_logicals, x_logicals, n)

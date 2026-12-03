@@ -7,6 +7,8 @@
 
 """Search for fault-tolerant CSS state preparation circuits over the trade-off of operations and depth.
 
+The operations of a circuit are its two-qubit gates plus its measurements. The depth is its two-qubit gate depth.
+
 :func:`~mqt.qecc.circuit_synthesis.ft_search.api.synthesize_ft_prep` runs the search on a code and returns its front of circuits.
 """
 
