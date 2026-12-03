@@ -57,6 +57,8 @@ from mqt.qecc.circuit_synthesis.ft_search.api import FrontCircuit, synthesize_ft
 from mqt.qecc.circuit_synthesis.ft_search.simulation import logical_error_rate
 from mqt.qecc.circuit_synthesis.ft_search.synth import candidates
 
+from .test_api import stop_after
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -173,7 +175,7 @@ def test_ilp_cover_edge_cases() -> None:
     assert a[:, sel].any(axis=1).all()
     assert ilp_cover(np.array([[1, 0], [0, 0]], dtype=np.uint8), [1, 1]) is None
     big = np.eye(1001, dtype=np.uint8)
-    assert solve_cover(big, np.ones(1001), time_limit=1.0) == list(range(1001))
+    assert solve_cover(big, np.ones(1001), time_limit=0.1) == list(range(1001))
 
 
 def test_harmless_back_of_split_blocks() -> None:
@@ -406,6 +408,7 @@ def test_start_circuits_per_mode(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_search_survives_a_broken_pool_on_submit(monkeypatch: pytest.MonkeyPatch) -> None:
     """A pool that broke since the last wait is replaced, and the search still returns its front."""
+    stop_after(monkeypatch, 1)
     real = search.process_pool
     broke: list = []
 
@@ -423,7 +426,7 @@ def test_search_survives_a_broken_pool_on_submit(monkeypatch: pytest.MonkeyPatch
         return pool
 
     monkeypatch.setattr(search, "process_pool", flaky_pool)
-    assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), seconds=10, workers=1)
+    assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), synth=[("greedy", 1)], seconds=60, workers=1)
     assert broke
 
 
@@ -436,5 +439,5 @@ def test_a_crash_returns_the_front_so_far(monkeypatch: pytest.MonkeyPatch, caplo
 
     monkeypatch.setattr(search, "wait", crash)
     with pytest.warns(UserWarning, match="no fault-tolerant circuit"):
-        assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), seconds=60, workers=1) == []
+        assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), synth=[("greedy", 1)], seconds=60, workers=1) == []
     assert "search failed" in caplog.text

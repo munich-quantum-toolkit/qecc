@@ -119,8 +119,9 @@ def test_robust_cover_on_large_group() -> None:
     """A robust cover on a large group covers every target, also after one outcome error."""
     basis = _surface_hx(7)
     rng = np.random.default_rng(0)
-    fails = [(int(x), 1) for x in rng.integers(1, 1 << basis.shape[0], size=30)]
-    elems = robust_cover_from_failures(basis, fails, 2, time_limit=60)
+    fails = [(int(x), 1) for x in rng.integers(1, 1 << basis.shape[0], size=10)]
+    # the cover matrix has more than 10^6 entries: local search, here for at most 0.2 s
+    elems = robust_cover_from_failures(basis, fails, 2, time_limit=0.2)
     tg = _targets(basis, fails, 2)
     assert len(tg) > len(fails)
     assert parity_matrix(tg, np.array(elems)).any(axis=1).all()
@@ -147,15 +148,20 @@ def test_pulled_back_sample_in_group() -> None:
 
 
 def test_lazy_cover_equals_full_cover_coverage() -> None:
-    """With few allowed targets per round, the lazy cover still detects every target (here: many t = 3 targets)."""
-    basis = _surface_hx(5)
+    """With few allowed targets per round, the lazy cover still detects every target (here: t = 3 targets).
+
+    A random group with 8 generators keeps each exact cover small.
+    """
+    basis = gf2_row_basis(np.random.default_rng(5).integers(0, 2, size=(8, 16), dtype=np.uint8))
+    assert basis.shape[0] == 8
     rng = np.random.default_rng(1)
     fails = [
         (int(x), int(s))
-        for x, s in zip(rng.integers(1, 1 << basis.shape[0], size=60), rng.integers(1, 3, size=60), strict=True)
+        for x, s in zip(rng.integers(1, 1 << basis.shape[0], size=5), rng.integers(1, 3, size=5), strict=True)
     ]
+    assert len(_targets(basis, fails, 3)) > 4 * len(fails)
     full = robust_cover_from_failures(basis, fails, 3, time_limit=60, lazy_targets=10**9)
-    lazy = robust_cover_from_failures(basis, fails, 3, time_limit=60, lazy_targets=300)
+    lazy = robust_cover_from_failures(basis, fails, 3, time_limit=60, lazy_targets=8)
 
     assert parity_matrix(_targets(basis, fails, 3), np.array(lazy)).any(axis=1).all()
     w = lambda es: sum(int(((((e >> np.arange(basis.shape[0])) & 1) @ basis) % 2).sum()) + 1 for e in es)

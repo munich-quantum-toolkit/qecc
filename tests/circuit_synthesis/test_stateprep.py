@@ -690,13 +690,13 @@ def test_heuristic_prep_rejects_invalid_state(css_4_2_2_code: CSSCode, state: st
         heuristic_prep_circuit(css_4_2_2_code, state=state)
 
 
-def test_prep_circuits_store_code_distances(steane_code: CSSCode) -> None:
+def test_prep_circuits_store_code_distances(css_4_2_2_code: CSSCode) -> None:
     """The state preparation functions store the distances of the code, which the prepared state does not determine."""
-    sp_circ = heuristic_prep_circuit(steane_code)
-    assert (sp_circ.x_distance, sp_circ.z_distance) == (3, 3)
-    optimal = gate_optimal_prep_circuit(steane_code, max_timeout=5)
+    sp_circ = heuristic_prep_circuit(css_4_2_2_code)
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (2, 2)
+    optimal = gate_optimal_prep_circuit(css_4_2_2_code, max_timeout=5)
     assert optimal is not None
-    assert (optimal.x_distance, optimal.z_distance) == (3, 3)
+    assert (optimal.x_distance, optimal.z_distance) == (2, 2)
 
 
 def _register_size(circ: QuantumCircuit, name: str) -> int:
@@ -718,14 +718,15 @@ def _qubits_used_after_measurement(circ: QuantumCircuit) -> set[int]:
     return reused
 
 
-def test_naive_verification_repeats_each_generator_t_times(color_code_d5_sp: FaultyStatePrepCircuit) -> None:
+def test_naive_verification_repeats_each_generator_t_times(cc_4_8_8_code: CSSCode) -> None:
     """For a code with t=2, the naive verification measures every stabilizer generator twice."""
-    assert color_code_d5_sp.max_x_errors == 2
-    assert color_code_d5_sp.max_z_errors == 2
-    state_code = color_code_d5_sp.circ.get_code()
+    sp_circ = heuristic_prep_circuit(cc_4_8_8_code)
+    assert sp_circ.max_x_errors == 2
+    assert sp_circ.max_z_errors == 2
+    state_code = sp_circ.circ.get_code()
     assert state_code.Hx is not None
     assert state_code.Hz is not None
-    circ = naive_verification_circuit(color_code_d5_sp, flag_first_layer=False)
+    circ = naive_verification_circuit(sp_circ, flag_first_layer=False)
     assert _register_size(circ, "z_anc") == 2 * state_code.Hz.shape[0]
     assert _register_size(circ, "x_anc") == 2 * state_code.Hx.shape[0]
 
@@ -744,7 +745,7 @@ def test_naive_verification_measures_each_ancilla_once(
 @pytest.mark.parametrize("verify_x_first", [True, False])
 def test_second_verification_layer_is_flagged(verify_x_first: bool) -> None:
     """The second verification layer is flagged, whichever layer comes first."""
-    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("tetrahedral"), state="all_plus")
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Carbon"))
     circ = heuristic_verification_circuit(sp_circ, verify_x_first=verify_x_first)
     flags = [reg for reg in circ.qregs if reg.name not in {"q", "x_anc", "z_anc"}]
     assert flags

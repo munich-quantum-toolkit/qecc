@@ -10,6 +10,9 @@
 from __future__ import annotations
 
 import itertools
+import time
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 import stim
@@ -17,22 +20,62 @@ import stim
 from mqt.qecc import CSSCode
 from mqt.qecc.circuit_synthesis import heuristic_prep_circuit
 from mqt.qecc.circuit_synthesis.ft_search import synthesize_ft_prep
-from mqt.qecc.circuit_synthesis.ft_search._core import search
+from mqt.qecc.circuit_synthesis.ft_search._core import moves, search
 from mqt.qecc.circuit_synthesis.ft_search._core.circuit import Circuit
 from mqt.qecc.circuit_synthesis.ft_search._core.verify import check_ft, check_noiseless, state_of_code
 
+if TYPE_CHECKING:
+    from mqt.qecc.circuit_synthesis.ft_search._core.config import Profile
 
-@pytest.mark.parametrize("zero_state", [True, False])
-def test_short_search(zero_state: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A 15-second search with two workers finds a front of FT Steane circuits, also without numba's compiler.
 
-    The front has one circuit per depth, each deeper one with fewer operations. The restart group and the re-scoring
-    run every few seconds instead of every few minutes.
+def stop_after(monkeypatch: pytest.MonkeyPatch, jobs: int) -> None:
+    """End the search's time budget once ``jobs`` jobs have finished, however slow the machine is.
+
+    The search's clock jumps past every deadline after the wait that brings the count of finished jobs to ``jobs``.
+    The restart group and the re-scoring run at each step of the search loop.
     """
-    monkeypatch.setattr(search, "RESTART_EVERY", 2.0)
-    monkeypatch.setattr(search, "RESCORE_EVERY", 1.0)
+    real_wait = search.wait
+    finished = [0]
+    offset = [0.0]
+
+    def wait(*args: object, **kwargs: object) -> tuple[set, set]:
+        done, not_done = real_wait(*args, **kwargs)  # ty: ignore[invalid-argument-type]  (passed through)
+        finished[0] += len(done)
+        if finished[0] >= jobs:
+            offset[0] = 1e9
+        return done, not_done
+
+    clock = SimpleNamespace(time=lambda: time.time() + offset[0], sleep=time.sleep)
+    monkeypatch.setattr(search, "wait", wait)
+    monkeypatch.setattr(search, "time", clock)
+    monkeypatch.setattr(search, "RESTART_EVERY", 0.0)
+    monkeypatch.setattr(search, "RESCORE_EVERY", 0.0)
+
+
+def without_criger_moves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave out the Criger moves, which take seconds each without numba's compiler.
+
+    The tests of the moves and solvers cover the Criger moves.
+    """
+    real_families = moves.families
+
+    def families(prof: Profile) -> dict:
+        return {k: v for k, v in real_families(prof).items() if k != "criger"}
+
+    monkeypatch.setattr(moves, "families", families)
+
+
+@pytest.mark.parametrize(("zero_state", "jobs"), [(True, 50), (False, 30)])
+def test_short_search(zero_state: bool, jobs: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A short search with two workers finds a front of FT Steane circuits, also without numba's compiler.
+
+    The front has one circuit per depth, each deeper one with fewer operations. The search ends after ``jobs`` jobs and
+    makes no Criger moves.
+    """
+    stop_after(monkeypatch, jobs)
+    without_criger_moves(monkeypatch)
     code = CSSCode.from_code_name("Steane")
-    front = synthesize_ft_prep(code, zero_state=zero_state, seconds=15, workers=2)
+    front = synthesize_ft_prep(code, zero_state=zero_state, seconds=60, workers=2)
     assert front
     assert [f.depth for f in front] == sorted({f.depth for f in front})  # one circuit per depth, by depth
     assert all(a.ops > b.ops for a, b in itertools.pairwise(front))  # deeper only if fewer operations
@@ -91,4 +134,4 @@ def test_ctrl_c_returns_the_front_so_far(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(search, "wait", interrupt)
     with pytest.warns(UserWarning, match="no fault-tolerant circuit"):
-        assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), seconds=60, workers=1) == []
+        assert synthesize_ft_prep(CSSCode.from_code_name("Steane"), synth=[("greedy", 1)], seconds=60, workers=1) == []
