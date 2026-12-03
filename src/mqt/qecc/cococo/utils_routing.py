@@ -999,7 +999,6 @@ class BasicRouter:
         Returns:
             Number of crossings per initial layer. len is len(self.layers_cnot_t_orig)
         """
-        # TODO: remove redundancies (order_terminal_pairs very similar)
         lst_crossings = []
         flattened_terminals_and_factories = cast("list[Gate]", self.factory_pos.copy())
         for layer in layers:
@@ -1323,7 +1322,6 @@ class TeleportationRouter(BasicRouter):
                 if path_terminal:
                     break
 
-            # !TODO should i skip this since we do it globally afterwards again?
             # (A) loop to possibly find shorter path_terminal
             paths_lst_temp: list[list[pos]] = []  # collect all paths from path1[1:-1] to new_terminal
             for node_on_path in starts:
@@ -1795,7 +1793,6 @@ class TeleportationRouter(BasicRouter):
             raise ValueError(msg)
 
         # !Try to move re-allocated qubits back into the left gaps (does not need to be the original position, in case some other gap is closer)
-        # !todo priority ordering of the danger_qubits (those which appear earlier in upcoming layers must be attempted to be moved back first)
         danger_qubits_copy = danger_qubits.copy()
         logical_pos_temp = list(layout.values())
         next_layers_copy = layers.copy()
@@ -1816,10 +1813,9 @@ class TeleportationRouter(BasicRouter):
         idle_move_labels = []
         vdp_dict = schedule_temp["vdp_dict"]
         for danger_qubit in danger_qubits_idling:
-            # todo order the available gaps regarding how close they are to the current danger_qubit
             # go through gaps and take the one to which a path is available
             path_idle = None
-            for gap in available_gaps:  # !todo order available_gaps according to distance
+            for gap in available_gaps:  
                 # skip the gap if it is currently occupied by some path
                 flag_skip = False
 
