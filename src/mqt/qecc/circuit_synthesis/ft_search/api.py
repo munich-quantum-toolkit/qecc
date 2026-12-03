@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, cast
 import stim
 
 from ...codes.core.css_code import CSSCode
+from ..circuit_utils import relabel_qubits
 from ._core.circuit import Circuit
 from ._core.config import Context, profile
 from ._core.design import Design, make_node
@@ -58,13 +59,9 @@ class FrontCircuit:
 def _compact(circ: stim.Circuit, n: int) -> stim.Circuit:
     """Number the ancilla qubits of ``circ`` consecutively from ``n``; the code's qubits ``0..n-1`` keep theirs."""
     insts = [cast("stim.CircuitInstruction", x) for x in circ.flattened()]  # flattened(): no repeat blocks
-    used = sorted({t.value for inst in insts for t in inst.targets_copy() if t.is_qubit_target})
+    used = sorted({q for inst in insts for t in inst.targets_copy() if (q := t.qubit_value) is not None})
     index = {q: q for q in range(n)} | {q: n + i for i, q in enumerate(q for q in used if q >= n)}
-    out = stim.Circuit()
-    for inst in insts:
-        targets = [index[t.value] if t.is_qubit_target else t for t in inst.targets_copy()]
-        out.append(inst.name, targets, inst.gate_args_copy())
-    return out
+    return relabel_qubits(circ, index)
 
 
 def synthesize_ft_prep(
@@ -105,18 +102,21 @@ def synthesize_ft_prep(
 
     Raises:
         TypeError: ``code`` is not a CSS code.
-        ValueError: ``t`` is unknown or outside 1 to 3, a synthesis mode is unknown, a start circuit does not
-            prepare the state, no start circuit was synthesized, or the code is too large for the exact check.
+        ValueError: ``t`` is outside 1 to 3, ``t`` is not given and the code's distance is less than 3 (a code
+            without a given distance has distance 1), a synthesis mode is unknown, a start circuit does not prepare
+            the state, no start circuit was synthesized, or the code is too large for the exact check.
     """
     if not isinstance(code, CSSCode):
         msg = f"expected a CSSCode, got {type(code).__name__}"
         raise TypeError(msg)
     state = state_of_code(code, zero_state=zero_state)
     if t is None:
-        if code.distance is None:
-            msg = "the code's distance is unknown: give t"
-            raise ValueError(msg)
         t = (code.distance - 1) // 2
+        if t < 1:  # a code built without a distance has distance 1
+            msg = (
+                f"the code's distance is {code.distance}, so the default t is 0: give t or a code of distance 3 or more"
+            )
+            raise ValueError(msg)
     if not 1 <= t <= 3:
         msg = f"t = {t}: the search supports 1 to 3 faults"
         raise ValueError(msg)

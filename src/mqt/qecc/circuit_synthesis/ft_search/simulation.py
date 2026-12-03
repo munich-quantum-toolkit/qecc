@@ -47,7 +47,8 @@ def logical_error_rate(
             scheduled as late as possible, so a qubit idles only after its initialization.
         zero_state: Whether the circuit prepares the logical zero (else the plus) state.
         noise: Another noise model instead of the default.
-        shots: Shots per batch, at most 100000.
+        shots: Shots per batch, at most 100000 (and at most ``max_shots``). It is not a minimum total: sampling can
+            stop after the first batch.
         min_errors: Sampling continues batch by batch until this many logical errors are seen.
         max_shots: Sampling stops before a batch that would exceed this many shots, even with fewer than
             ``min_errors`` logical errors. None: no limit, which never ends if no logical error occurs.
