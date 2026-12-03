@@ -690,13 +690,13 @@ def test_heuristic_prep_rejects_invalid_state(css_4_2_2_code: CSSCode, state: st
         heuristic_prep_circuit(css_4_2_2_code, state=state)
 
 
-def test_prep_circuits_store_code_distances(steane_code: CSSCode) -> None:
+def test_prep_circuits_store_code_distances(css_4_2_2_code: CSSCode) -> None:
     """The state preparation functions store the distances of the code, which the prepared state does not determine."""
-    sp_circ = heuristic_prep_circuit(steane_code)
-    assert (sp_circ.x_distance, sp_circ.z_distance) == (3, 3)
-    optimal = gate_optimal_prep_circuit(steane_code, max_timeout=5)
+    sp_circ = heuristic_prep_circuit(css_4_2_2_code)
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (2, 2)
+    optimal = gate_optimal_prep_circuit(css_4_2_2_code, max_timeout=5)
     assert optimal is not None
-    assert (optimal.x_distance, optimal.z_distance) == (3, 3)
+    assert (optimal.x_distance, optimal.z_distance) == (2, 2)
 
 
 def _register_size(circ: QuantumCircuit, name: str) -> int:
@@ -744,7 +744,7 @@ def test_naive_verification_measures_each_ancilla_once(
 @pytest.mark.parametrize("verify_x_first", [True, False])
 def test_second_verification_layer_is_flagged(verify_x_first: bool) -> None:
     """The second verification layer is flagged, whichever layer comes first."""
-    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("tetrahedral"), state="all_plus")
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Carbon"))
     circ = heuristic_verification_circuit(sp_circ, verify_x_first=verify_x_first)
     flags = [reg for reg in circ.qregs if reg.name not in {"q", "x_anc", "z_anc"}]
     assert flags

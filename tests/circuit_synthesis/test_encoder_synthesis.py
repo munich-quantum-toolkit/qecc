@@ -25,6 +25,7 @@ from mqt.qecc.circuit_synthesis import (
 )
 from mqt.qecc.circuit_synthesis.circuit_utils import num_two_qubit_gates
 from mqt.qecc.circuit_synthesis.circuits import CliffordIsometry, CNOTCircuit
+from mqt.qecc.circuit_synthesis.cnot import GreedyCNOTGenerator
 from mqt.qecc.circuit_synthesis.encoding import (
     encoder_from_stabilizers_and_logicals,
     resynthesize_stim_circuit,
@@ -39,7 +40,7 @@ from mqt.qecc.codes import (
     StabilizerCode,
     construct_quantum_hamming_code,
 )
-from mqt.qecc.codes.core.pauli import Pauli, StabilizerTableau
+from mqt.qecc.codes.core.pauli import CheckMatrix, Pauli, StabilizerTableau
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -628,17 +629,58 @@ def test_logical_mapping_css() -> None:
             )
 
 
-def test_local_minimum() -> None:
-    """Test that local minimum escape is triggered when no positive-scoring candidates are found.
+# A tableau in a local minimum: no CNOT lowers its weight. The greedy CNOT synthesis reaches it with rollout on the
+# quantum Hamming code with r = 5. Each entry lists the columns of the ones of one row; the first 5 rows are the
+# stabilizers.
+_STUCK_TABLEAU_ROWS = [
+    [22, 24, 25, 27],
+    [17, 19, 25, 26, 29],
+    [18, 22, 26, 28],
+    [30],
+    [16, 21, 22, 29],
+    [5],
+    [3],
+    [1, 15],
+    [7],
+    [4],
+    [10],
+    [6],
+    [11, 12],
+    [2, 8, 13],
+    [9, 11, 14],
+    [13, 14],
+    [0, 8, 17],
+    [0, 1, 14, 16],
+    [16, 17, 18],
+    [1, 2, 19],
+    [20],
+    [17, 19, 21],
+    [0, 19, 23],
+    [10, 12, 24, 28],
+    [10, 13, 14, 23, 25],
+    [9, 12, 13, 15, 27],
+]
 
-    Rollout in the hamming code typically results in local minima due to the relatively low number of stabilizers.
+
+def test_local_minimum() -> None:
+    """The greedy CNOT generator escapes a local minimum, in which no CNOT lowers the weight of the tableau.
+
+    No row operation with a stabilizer gives a CNOT that lowers the weight. The generator then brings the stabilizers
+    to reduced row echelon form, after which a CNOT lowers the weight.
     """
-    code = construct_quantum_hamming_code(5)
-    config = SynthesisConfig(
-        rollout=1, num_rollout_candidates=[10], enable_early_termination=True, optimization_criterion="gates"
-    )
-    enc = synthesize_encoding_circuit(code, config=config)
-    assert enc.get_code().is_equivalent(code)
+    matrix = np.zeros((len(_STUCK_TABLEAU_ROWS), 31), dtype=np.int8)
+    for row, columns in enumerate(_STUCK_TABLEAU_ROWS):
+        matrix[row, columns] = 1
+    tableau = CheckMatrix(matrix, "X")
+    generator = GreedyCNOTGenerator(n_stabs=5)
+    assert not generator.get_candidates(tableau.copy())
+
+    ops = generator.escape_local_minimum(tableau)
+    assert ops
+    weight = int(tableau.matrix.sum())
+    for op in ops:
+        op.apply_check_matrix(tableau, inplace=True)
+    assert int(tableau.matrix.sum()) < weight
 
 
 @pytest.mark.parametrize("use_cnots_if_css", [True, False])
