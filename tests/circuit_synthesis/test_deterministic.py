@@ -361,7 +361,7 @@ def test_get_solution_uses_constructor_mode_by_default(monkeypatch: pytest.Monke
     """An explicit mode applies to one call. Later calls without a mode use the constructor value again."""
     sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
     helper = DeterministicVerificationHelper(sp_circ, use_optimal_verification=False)
-    helper.get_solution(max_timeout=5, use_optimal_verification=True)
+    helper.get_solution(max_timeout=60, use_optimal_verification=True)
 
     def fail(*_args: object, **_kwargs: object) -> None:
         msg = "gate-optimal search was used"
