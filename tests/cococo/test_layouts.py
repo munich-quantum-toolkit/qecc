@@ -21,8 +21,9 @@ PROJECT_ROOT = pathlib.Path(__file__).parent.parent
 
 def test_scalable_layout():
     """Just runs an instance of every layout type. If no error occurs all is fine."""
-    m = 5
-    n = 5
+    # Use a non-square instance, because the reference layouts below are square.
+    m = 3
+    n = 2
     factories: list[pos] = []
     remove_edges = False
     # first check whether some error is thrown.

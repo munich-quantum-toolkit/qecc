@@ -17,6 +17,7 @@ import z3
 from .gate_operations import (
     CNOTGate,
     IdentityGate,
+    check_css_gate_set,
     get_standard_clifford_gate_set,
     get_standard_css_gate_set,
 )
@@ -96,8 +97,9 @@ def _add_clifford_gate_count_slot_constraints(
 ) -> None:
     """Add the well-formedness constraints for one gate slot.
 
-    Requires exactly one gate in the slot, bounds the qubit indices, forces distinct
-    control/target for CX, and canonically orders symmetric two-qubit gates (alpha < beta).
+    Requires exactly one gate in the slot, bounds the qubit indices, forces distinct qubits
+    for ordered two-qubit gates such as CX, and canonically orders symmetric two-qubit gates
+    (alpha < beta).
     """
     solver.add(z3.PbEq([(v[slot], 1) for v in gate_sel.values()], 1))
 
@@ -105,11 +107,14 @@ def _add_clifford_gate_count_slot_constraints(
         solver.add(z3.ULT(alpha_vars[slot], n))
         solver.add(z3.ULT(beta_vars[slot], n))
 
-    solver.add(z3.Implies(gate_sel["CX"][slot], alpha_vars[slot] != beta_vars[slot]))
-
     for gate_name, sel_list in gate_sel.items():
-        if gate_set[gate_name].IS_TWO_QUBIT and gate_set[gate_name].IS_SYMMETRIC:
+        gate_cls = gate_set[gate_name]
+        if not gate_cls.IS_TWO_QUBIT:
+            continue
+        if gate_cls.IS_SYMMETRIC:
             solver.add(z3.Implies(sel_list[slot], z3.ULT(alpha_vars[slot], beta_vars[slot])))
+        else:
+            solver.add(z3.Implies(sel_list[slot], alpha_vars[slot] != beta_vars[slot]))
 
 
 def _add_clifford_gate_count_transitions(
@@ -305,21 +310,26 @@ def encode_css_gate_count(
     (Z propagates tgt→ctrl), so the pivot columns of the reduced matrix
     are the qubits initialized in |0⟩.
 
-    Uses the provided gate set to dynamically support registered CSS gates.
-    Defaults to {CX} if no gate set is provided.
+    The encoding puts a CNOT in every slot, so the circuit contains only CNOT gates. It does not
+    choose gates from ``gate_set``.
 
     Args:
         target: Target CSS matrix [L; H] (X-type or Z-type).
         k: Number of logical qubits.
         m_x: Number of stabilizer rows (rank of the stabilizer block).
         max_gates: Maximum number of gates.
-        gate_set: Optional custom gate set. If None, uses standard {CX, ID}.
+        gate_set: Optional gate set, checked against the basis of CNOT and identity gates. Leaving a
+            gate out of the set does not exclude it. If None, uses the standard set {CX, ID}.
 
     Returns:
         Tuple of (solver, alpha_vars, beta_vars).
+
+    Raises:
+        ValueError: If ``gate_set`` contains a gate other than a CNOT or identity gate.
     """
     if gate_set is None:
         gate_set = get_standard_css_gate_set()
+    check_css_gate_set(gate_set)
 
     n = target.num_qubits()
     num_rows = target.num_rows()

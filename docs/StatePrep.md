@@ -74,6 +74,16 @@ Verification circuits need to be carefully constructed such that only
 stabilizers of the code are measured and no more measurements are performed than
 necessary. Finding good verification circuits is NP-complete.
 
+The verification makes the preparation fault tolerant for up to $t$ faults: if
+$s \le t$ faults occur and the verification accepts the state, the remaining
+error has weight at most $s$, up to stabilizers. MQT QECC uses
+$t = \lfloor d/2 \rfloor$, with the $X$ distance for $X$ errors and the $Z$
+distance for $Z$ errors. Many works use $t = \lfloor (d-1)/2 \rfloor$, the
+number of errors that a code with distance $d$ corrects. The two values differ
+only for even $d$. To use another $t$, call `set_max_errors` on the state
+preparation circuit before you synthesize the verification circuit. The
+deterministic verification below always considers a single fault.
+
 QECC can automatically generate optimal verification circuits.
 
 ```{code-cell} ipython3
@@ -233,6 +243,102 @@ ft_simulator.plot_state_prep(
 cc_simulator.plot_state_prep(ps, min_errors=50, p_idle_factor=0.01)
 ```
 
+## Trading size against depth
+
+The verification circuits above use as few CNOTs as possible, but they can be
+deep. Shallower circuits need more measurements and ancilla qubits. The front
+search finds this trade-off: for each CNOT depth, the fault tolerant circuit
+with the fewest CNOTs plus measurements that it can find, if it has fewer than
+every shallower one. We call this set of circuits a _front_.
+
+### Check types
+
+The circuits combine three kinds of checks, all used for post-selection:
+
+- **Single checks:** one ancilla qubit measures one stabilizer, as in the
+  verification circuits above. Cheap, but each check adds depth.
+- **Flags:** an extra ancilla qubit on a single check catches a hook error, as
+  in the previous section.
+- **Block checks:** several stabilizers are measured at once through a prepared
+  ancilla state on several qubits. This takes few CNOT layers but more ancilla
+  qubits. The ancilla state can itself spread errors to the data, so it gets its
+  own checks, again of any of the three kinds.
+
+### How the search works
+
+- A candidate circuit is a tree. The root is a non-fault tolerant preparation
+  circuit; each node adds checks, flags or blocks, and each block's ancilla
+  state is a child node.
+- A tree search on several worker processes combines the check types and keeps
+  every circuit that improves the front.
+- Fast procedures, such as an integer program that chooses the checks, complete
+  partial candidates. A final pass removes redundant checks, shares flags
+  between checks and reorders gates.
+- Every returned circuit is checked exactly: each set of $s \le t$ faults is
+  either detected or leaves an error of weight at most $s$, up to stabilizers.
+  The default is $t = \lfloor (d-1)/2 \rfloor$, unlike the verification above.
+  The two values differ only for even $d$. The `t` argument sets another value
+  of at most 3.
+
+### Example
+
+```{code-cell} ipython3
+from mqt.qecc.circuit_synthesis import synthesize_ft_prep
+
+front = synthesize_ft_prep(steane_code, seconds=20, workers=2)
+for f in front:
+    print(f"depth {f.depth}: {f.cnots} CNOTs, {f.measurements} measurements, {f.qubits} qubits")
+```
+
+Each entry holds a `stim.Circuit`. Its checks are `DETECTOR` instructions (a
+check can be the parity of several measurements), and the simulator above
+post-selects on them:
+
+```{code-cell} ipython3
+front_simulator = VerificationNDFTStatePrepSimulator(front[-1].circuit, code=steane_code, zero_state=True)
+pl_front, ra_front, _, _ = front_simulator.logical_error_rate(noise, min_errors=10)
+print(f"Logical error rate of the front circuit with the fewest operations: {pl_front}")
+```
+
+The circuits that long runs found for codes up to distance 7 are listed under
+[Circuits and Evaluations](#circuits-and-evaluations). For the $[[17, 1, 5]]$
+color code, the front compares with the verification circuit from above as
+follows:
+
+```{code-cell} ipython3
+:tags: [remove-input]
+import csv
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+index = Path("../scripts/ft_stateprep/front_search/index.csv")
+rows = [r for r in csv.DictReader(index.open()) if r["code"] == "color_17_1_5"]
+rows.sort(key=lambda r: (int(r["depth"]), int(r["ops"])))
+rows = [r for i, r in enumerate(rows) if all(int(r["ops"]) < int(q["ops"]) for q in rows[:i])]  # front only
+depths = [int(r["depth"]) for r in rows]
+ops = [int(r["ops"]) for r in rows]
+
+verified_ops = cc_ft_sp.count_ops().get("cx", 0) + cc_ft_sp.count_ops().get("measure", 0)
+verified_depth = cc_ft_sp.depth(lambda instr: instr.operation.num_qubits == 2)
+
+fig, ax = plt.subplots(figsize=(5, 3.2))
+ax.step(depths, ops, where="post", marker="o", label="front search")
+ax.plot([verified_depth], [verified_ops], "s", label="verification circuit from above")
+ax.set_xlabel("CNOT depth")
+ax.set_ylabel("CNOTs + measurements")
+ax.legend()
+plt.show()
+```
+
+Notes:
+
+- Codes of distance 5 and 7 need hours on many cores.
+- `synthesize_ft_prep` can also start from given preparation circuits, prepare
+  $|+\rangle_L$ and use other synthesis tools; see its API documentation.
+- It starts worker processes, so in a script call it inside an
+  `if __name__ == "__main__":` block.
+
 ## Deterministic state preparation ($d < 5$)
 
 A possible disadvantage of the above approach is that the verification circuits
@@ -243,10 +349,10 @@ identify the dangerous error and correct it. If this this is done for every
 possible (single) error, we refer to the state preparation as deterministic
 [^3].
 
-For small codes ($d < 5$ i.e., we need to consider only a single error) this
-problem is still tractable and can be solved in an optimal way using
-satisfiability solvers. QECC can automatically generate deterministic state
-preparation circuits for such codes.
+For small codes ($d < 5$), the deterministic verification considers only a
+single fault. This problem is still tractable and can be solved in an optimal
+way using satisfiability solvers. QECC can automatically generate deterministic
+state preparation circuits for such codes.
 
 [^3]: <https://arxiv.org/abs/2301.10017>
 
@@ -338,7 +444,7 @@ Qsample callbacks can be used to e.g. directly plot the logical error rates.
 
 from qsample import callbacks, noise
 
-from mqt.qecc.circuit_synthesis import NoisyDFTStatePrepSimulator
+from mqt.qecc.circuit_synthesis.simulation_det import NoisyDFTStatePrepSimulator
 
 error_model = noise.E1_1  # depolarizing error model
 err_params = {"q": [1e-4, 5e-4, 1e-3, 5e-3, 1e-2, 5e-2, 1e-1, 5e-1]}
@@ -361,4 +467,7 @@ The circuits and benchmark scripts used for our non-deterministic work
 [on GitHub](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/ft_stateprep/eval)
 and for the deterministic work {cite:labelpar}`schmid2024deterministic`
 [on GitHub](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/ft_stateprep/eval_det)
-as well.
+as well. The circuits found by long runs of the front search, for codes up to
+distance 7, are
+[on GitHub](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/ft_stateprep/front_search),
+together with the codes and a script that simulates them.

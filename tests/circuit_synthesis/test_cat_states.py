@@ -9,16 +9,25 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import stim
 
-from mqt.qecc.circuit_synthesis import CatStatePreparationExperiment, cat_state_balanced_tree, cat_state_line
+from mqt.qecc.circuit_synthesis import (
+    CatStatePreparationExperiment,
+    cat_state_balanced_tree,
+    cat_state_line,
+    cat_states,
+)
 from mqt.qecc.circuit_synthesis.cat_states import (
     cat_state_pruned_balanced_circuit,
     check_ft_partial_cnot,
+    construct_bad_error_sets,
     fault_gens_from_circuit,
+    permute_error,
     recursive_fuse_cat_state,
     search_ft_cnot_cegar,
     search_ft_cnot_local_search,
@@ -28,7 +37,7 @@ from mqt.qecc.circuit_synthesis.cat_states import (
 from mqt.qecc.mod2 import rank
 
 if TYPE_CHECKING:
-    import stim
+    from collections.abc import Callable
 
 
 def _is_cat_state(circ: stim.Circuit) -> bool:
@@ -258,3 +267,93 @@ def test_simulate_recursive_cat_construction(w: int) -> None:
     assert acceptance_rate_error >= 0, "Acceptance rate error should be non-negative."
     assert len(error_rates) == w // 2 + 1, "Error rates length mismatch."
     assert len(error_rates_error) == w // 2 + 1, "Error rates error length mismatch."
+
+
+@pytest.mark.parametrize("w", [0, -3])
+def test_cat_state_line_rejects_non_positive_size(w: int) -> None:
+    """A cat state needs at least one qubit."""
+    with pytest.raises(ValueError, match="w must be >= 1"):
+        cat_state_line(w)
+
+
+@pytest.mark.parametrize("prep", [cat_state_line, cat_state_pruned_balanced_circuit])
+@pytest.mark.parametrize(("w1", "w2", "t"), [(6, 4, 2), (7, 4, 2), (7, 5, 2), (5, 3, 1)])
+def test_bad_error_sets_flag_exactly_the_non_ft_permutations(
+    prep: Callable[[int], stim.Circuit], w1: int, w2: int, t: int
+) -> None:
+    """For every choice of controls, a permutation hits a bad ancilla error if and only if it is not FT."""
+    gens1 = fault_gens_from_circuit(prep(w1))
+    gens2 = fault_gens_from_circuit(prep(w2))
+    for controls in map(list, itertools.combinations(range(w1), w2)):
+        bad_errors, err_list = construct_bad_error_sets(gens1, w1, gens2, w2, t, controls)
+        for perm in map(list, itertools.permutations(range(w2))):
+            flagged = any(permute_error(b, perm, w2) in bad_errors.get(b, ()) for b in err_list)
+            is_ft, _ = check_ft_partial_cnot(gens1, w1, gens2, w2, controls, perm, t)
+            assert flagged != is_ft, (controls, perm)
+
+
+@pytest.mark.parametrize("search", [search_ft_cnot_smt, search_ft_cnot_local_search])
+def test_search_finds_no_cnot_if_an_error_is_undetectable(
+    search: Callable[..., tuple[list[int] | None, list[int] | None, dict[str, str | int]]],
+) -> None:
+    """With controls 0, 1, 5 and 6, two faults cause X2X3X4, which no ancilla qubit sees, so no CNOT is 2-FT."""
+    kwargs = {"perm_iters": 1_000, "ctrl_moves": 0} if search is search_ft_cnot_local_search else {}
+    _, perm, _ = search(cat_state_line(7), cat_state_line(4), 2, ctrls=[0, 1, 5, 6], **kwargs)
+    assert perm is None
+
+
+@pytest.mark.parametrize("search", [search_ft_cnot_smt, search_ft_cnot_local_search])
+@pytest.mark.parametrize(("w1", "w2"), [(6, 4), (7, 4)])
+def test_search_results_are_ft(
+    search: Callable[..., tuple[list[int] | None, list[int] | None, dict[str, str | int]]], w1: int, w2: int
+) -> None:
+    """Every CNOT that a search returns passes check_ft_partial_cnot."""
+    t = 2
+    c1, c2 = cat_state_line(w1), cat_state_line(w2)
+    # With 10 iterations, the local search finds a CNOT for the same control choices as with 300 iterations.
+    kwargs = {"perm_iters": 10, "ctrl_moves": 0} if search is search_ft_cnot_local_search else {}
+    for controls in map(list, itertools.combinations(range(w1), w2)):
+        _, perm, _ = search(c1, c2, t, ctrls=controls, **kwargs)
+        if perm is not None:
+            gens1, gens2 = fault_gens_from_circuit(c1), fault_gens_from_circuit(c2)
+            assert check_ft_partial_cnot(gens1, w1, gens2, w2, controls, perm, t)[0], (controls, perm)
+
+
+def _flip_measurements(flipped: set[int]) -> type:
+    """Return a stand-in for CircuitLevelNoise that flips the measurements of the given qubits and adds no noise."""
+
+    class _FlipMeasurements:
+        def __init__(self, *_args: float) -> None:
+            pass
+
+        @staticmethod
+        def apply(circ: stim.Circuit) -> stim.Circuit:
+            out = stim.Circuit()
+            for instruction in circ:
+                if isinstance(instruction, stim.CircuitInstruction) and instruction.name == "MR":
+                    qubits = [target.value for target in instruction.targets_copy() if target.value in flipped]
+                    if qubits:
+                        out.append("X", qubits)
+                out.append(instruction)
+            return out
+
+    return _FlipMeasurements
+
+
+@pytest.mark.parametrize(("w", "t"), [(5, 1), (8, 2), (9, 2), (12, 3)])
+def test_recursive_fusion_tolerates_t_measurement_errors(monkeypatch: pytest.MonkeyPatch, w: int, t: int) -> None:
+    """T wrong outcomes of the last fusion checks are rejected or leave a residual error of weight at most t."""
+    _, measurements = recursive_fuse_cat_state(w, t)
+    checks, _ = measurements[-1]
+    assert len(checks) == t + 1
+    for flipped in itertools.combinations(checks, t):
+        monkeypatch.setattr(cat_states, "CircuitLevelNoise", _flip_measurements(set(flipped)))
+        acceptance_rate, _, error_rates, _ = simulate_recursive_cat_construction(w, t, 0.0, n_samples=1)
+        assert acceptance_rate == 0 or error_rates[t + 1 :].sum() == 0, flipped
+
+
+def test_recursive_cat_error_rates_are_conditioned_on_acceptance() -> None:
+    """The error rates are fractions of the accepted shots, so they sum to 1."""
+    acceptance_rate, _, error_rates, _ = simulate_recursive_cat_construction(8, 2, 0.05, n_samples=2000)
+    assert 0 < acceptance_rate < 1
+    assert error_rates.sum() == pytest.approx(1.0)

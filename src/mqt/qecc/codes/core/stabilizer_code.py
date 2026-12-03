@@ -9,8 +9,9 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -23,6 +24,35 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
 
+def _deprecated_positional_arguments(
+    args: tuple[PauliTableau | list[Pauli] | list[str] | int | None, ...],
+    z_logicals: PauliTableau | list[Pauli] | list[str] | None,
+    x_logicals: PauliTableau | list[Pauli] | list[str] | None,
+    n: int | None,
+) -> tuple[PauliTableau | list[Pauli] | list[str] | None, PauliTableau | list[Pauli] | list[str] | None, int | None]:
+    """Map the deprecated positional arguments of ``StabilizerCode`` to ``z_logicals``, ``x_logicals`` and ``n``."""
+    names = ("z_logicals", "x_logicals", "n")
+    if len(args) > len(names):
+        msg = f"StabilizerCode takes at most 5 positional arguments, but {len(args) + 2} were given."
+        raise TypeError(msg)
+    for name, keyword_value in zip(names[: len(args)], (z_logicals, x_logicals, n), strict=False):
+        if keyword_value is not None:
+            msg = f"StabilizerCode got multiple values for argument '{name}'."
+            raise TypeError(msg)
+    warnings.warn(
+        f"Passing {', '.join(names[: len(args)])} to StabilizerCode by position is deprecated. Pass them by keyword, "
+        "because CSSCode and the encoders take the X operators before the Z operators.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    padded = (*args, None, None, None)
+    return (
+        z_logicals if len(args) < 1 else cast("PauliTableau | list[Pauli] | list[str] | None", padded[0]),
+        x_logicals if len(args) < 2 else cast("PauliTableau | list[Pauli] | list[str] | None", padded[1]),
+        n if len(args) < 3 else cast("int | None", padded[2]),
+    )
+
+
 class StabilizerCode:
     """A class for representing stabilizer codes."""
 
@@ -30,19 +60,31 @@ class StabilizerCode:
         self,
         generators: PauliTableau | list[Pauli] | list[str],
         distance: int | None = None,
+        *args: PauliTableau | list[Pauli] | list[str] | int | None,
         z_logicals: PauliTableau | list[Pauli] | list[str] | None = None,
         x_logicals: PauliTableau | list[Pauli] | list[str] | None = None,
         n: int | None = None,
     ) -> None:
         """Initialize the code.
 
+        Pass ``z_logicals``, ``x_logicals`` and ``n`` by keyword. ``CSSCode`` and the encoders take the X operators
+        before the Z operators, so a positional call can swap them without an error. Positional values for these
+        arguments, in the order ``z_logicals``, ``x_logicals``, ``n``, still work but are deprecated.
+
         Args:
             generators: The stabilizer generators of the code. We assume that stabilizers are ordered from left to right in ascending order of qubits.
             distance: The distance of the code.
+            args: Deprecated positional values for ``z_logicals``, ``x_logicals`` and ``n``.
             z_logicals: The logical Z-operators.
             x_logicals: The logical X-operators.
             n: The number of qubits in the code. If not given, it is inferred from the stabilizer generators.
+
+        Raises:
+            TypeError: If more than five arguments are given by position, or if an argument is given both by position
+                and by keyword.
         """
+        if args:
+            z_logicals, x_logicals, n = _deprecated_positional_arguments(args, z_logicals, x_logicals, n)
         self.generators = self.get_generators(generators, n)
         # check properties of stabilizer group before computing log. operators for a more informative error message
         self._check_stabilizers_commute()
@@ -143,14 +185,36 @@ class StabilizerCode:
         return self.equal_stabilizer_group(other) and self.equal_logical_basis(other)
 
     def is_z_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical Z operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical Z operators up to the stabilizer group.
+
+        The check compares with each element of ``z_logicals`` separately. A product of
+        several stored logical Z operators, such as Z1 * Z2 of a code with k = 2, does
+        not count as a match. Two operators match only if they differ by an element of the
+        signed stabilizer group, so a logical operator with the opposite sign does not match.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``p`` equals an element of ``z_logicals`` up to the stabilizer group.
+        """
         if isinstance(p, str):
             p = Pauli.from_pauli_string(p)
 
         return any(self.stabilizer_equivalent(p, logical) for logical in self.z_logicals)
 
     def is_x_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical X operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical X operators up to the stabilizer group.
+
+        The check compares with each element of ``x_logicals`` separately, as ``is_z_logical``
+        does for ``z_logicals``.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``p`` equals an element of ``x_logicals`` up to the stabilizer group.
+        """
         if isinstance(p, str):
             p = Pauli.from_pauli_string(p)
 
@@ -187,14 +251,24 @@ class StabilizerCode:
         return mapping
 
     def is_logical(self, p: Pauli | str) -> bool:
-        """Check if a given Pauli string is a logical operator of the code."""
+        """Check if a Pauli operator equals one of the stored logical X or Z operators up to the stabilizer group.
+
+        Args:
+            p: The Pauli operator as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            Whether ``is_z_logical`` or ``is_x_logical`` is true for ``p``.
+        """
         return self.is_z_logical(p) or self.is_x_logical(p)
 
     def get_syndrome(self, error: Pauli | str) -> npt.NDArray[np.int8]:
         """Compute the syndrome of the error.
 
         Args:
-            error: The error as a pauli string or binary vector.
+            error: The error as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            One bit per stabilizer generator. A bit is 1 if the error anticommutes with the generator.
         """
         if isinstance(error, str):
             error = Pauli.from_pauli_string(error)
