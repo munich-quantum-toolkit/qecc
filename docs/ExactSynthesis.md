@@ -134,8 +134,8 @@ result = synthesize_isometry_exact(
 )
 
 print(f"Status:         {result.status.value}")
-print(f"Two-qubit depth: {result.depth}")
-print(f"Total gates:    {result.gate_count}")
+print(f"Depth:          {result.depth}")
+print(f"Gate count:     {result.gate_count}")
 print(f"Proven optimal: {result.proven_optimal}")
 print(f"Verified:       {result.verified}")
 ```
@@ -311,10 +311,13 @@ relevant metadata:
 | `status`         | `SynthesisStatus`                         | `SUCCESS`, `UNSAT`, `TIMEOUT`, or `ERROR`               |
 | `circuit`        | `CliffordIsometry \| CNOTCircuit \| None` | Synthesized circuit, or `None` if none was found        |
 | `gate_count`     | `int \| None`                             | Total non-identity non-Pauli gate count                 |
-| `depth`          | `int \| None`                             | Two-qubit-gate depth                                    |
+| `depth`          | `int \| None`                             | Depth of the gates that `gate_count` counts             |
 | `proven_optimal` | `bool`                                    | `True` when all smaller bounds were proven UNSAT        |
 | `verified`       | `bool`                                    | `True` when the circuit was verified against the target |
 | `message`        | `str`                                     | Human-readable status message                           |
+
+`gate_count` and `depth` describe the returned circuit for both objectives. A
+single-qubit gate and a two-qubit gate each take one layer of the depth.
 
 With `verify=True` (the default), a circuit that fails verification gives the
 status `ERROR`. The result keeps the circuit for inspection.

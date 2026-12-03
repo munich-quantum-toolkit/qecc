@@ -18,6 +18,7 @@ import z3
 from mqt.qecc import mod2
 
 from ...codes.core.pauli import CheckMatrix, StabilizerTableau, pauli_row_echelon
+from ..circuit_utils import depth
 from ..circuits import CliffordIsometry, CNOTCircuit
 from .encoding_interface import (
     CliffordDepthEncoding,
@@ -300,7 +301,6 @@ def _make_success_result(
     circuit: CliffordIsometry | CNOTCircuit = encoding.extract_circuit(model)
     if postprocess is not None:
         circuit = postprocess(circuit)
-    actual_resources = encoding.compute_actual_resources(model)
     verified = verify and verify_fn(circuit)
     if verify and not verified:
         return SynthesisResult(
@@ -309,20 +309,16 @@ def _make_success_result(
             message="The synthesized circuit fails verification against the target",
             gate_set=encoding.gate_set,
         )
-    if is_depth:
-        opt_depth = actual_resources
-        opt_gate_count = _circuit_gate_count(circuit)
-    else:
-        opt_gate_count = actual_resources
-        opt_depth = _circuit_depth(circuit)
-    resource_name = "depth" if is_depth else "gates"
+    gate_count = _circuit_gate_count(circuit)
+    circuit_depth = _circuit_depth(circuit)
+    message = f"Found solution with depth {circuit_depth}" if is_depth else f"Found solution with {gate_count} gates"
     return SynthesisResult(
         status=SynthesisStatus.SUCCESS,
         circuit=circuit,
-        gate_count=opt_gate_count,
-        depth=opt_depth,
+        gate_count=gate_count,
+        depth=circuit_depth,
         verified=verified,
-        message=f"Found solution with {actual_resources} {resource_name}",
+        message=message,
         gate_set=encoding.gate_set,
         proven_optimal=proven_optimal,
     )
@@ -647,8 +643,18 @@ def _circuit_gate_count(circuit: CliffordIsometry | CNOTCircuit) -> int:
 
 
 def _circuit_depth(circuit: CliffordIsometry | CNOTCircuit) -> int:
-    """Return the two-qubit-gate depth of a synthesized circuit."""
-    return circuit.depth()
+    """Return the depth of a synthesized circuit over the gates that ``_circuit_gate_count`` counts.
+
+    Single-qubit and two-qubit gates each take one layer. Identity and Pauli gates take no layer. The depth
+    objective minimizes this depth.
+    """
+    if isinstance(circuit, CNOTCircuit):
+        return circuit.depth()
+    counted = stim.Circuit()
+    for inst in circuit.to_stim_circuit():
+        if isinstance(inst, stim.CircuitInstruction) and inst.name in _SINGLE_QUBIT_CLIFFORD | _TWO_QUBIT_CLIFFORD:
+            counted.append(inst)
+    return depth(counted)
 
 
 def _gf2_rref_track(mat: npt.NDArray[np.int8]) -> tuple[npt.NDArray[np.int8], npt.NDArray[np.int8]]:
