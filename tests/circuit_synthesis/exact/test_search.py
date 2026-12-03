@@ -512,6 +512,28 @@ def test_non_css_state_signs(stabilizers: list[str]) -> None:
     assert circuit.get_code().equal_stabilizer_group(code)
 
 
+@pytest.mark.parametrize(("x_logical", "z_logical"), [("-XX", "ZI"), ("XX", "-ZI")])
+def test_clifford_isometry_logical_signs(x_logical: str, z_logical: str) -> None:
+    """Test that logical operator signs survive Clifford isometry synthesis.
+
+    The optimal encoder of the 2-qubit repetition code is one CNOT, which maps the logical operators to +XX and +ZI.
+    A negative sign needs a Pauli correction.
+    """
+    stabilizers = StabilizerTableau.from_pauli_strings(["ZZ"])
+    x_logicals = StabilizerTableau.from_pauli_strings([x_logical])
+    z_logicals = StabilizerTableau.from_pauli_strings([z_logical])
+
+    result = synthesize_isometry_exact(
+        stabilizers, TargetKind.CLIFFORD_ISOMETRY, Objective.GATE_COUNT, 0, 2, x_logicals, z_logicals
+    )
+
+    assert result.status == SynthesisStatus.SUCCESS
+    assert result.verified is True
+    assert isinstance(result.circuit, CliffordIsometry)
+    code = StabilizerCode(["ZZ"], x_logicals=[x_logical], z_logicals=[z_logical])
+    assert result.circuit.get_code().is_equivalent(code)
+
+
 def test_css_single_check() -> None:
     """Test CSS state with single check."""
     check_matrix = CheckMatrix(np.array([[1, 1]], dtype=np.int8), pauli_type="X")
