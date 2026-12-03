@@ -17,15 +17,18 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import stim
 
 from mqt.qecc.circuit_synthesis.ft_search._core import polish
-from mqt.qecc.circuit_synthesis.ft_search._core.circuit import metrics
+from mqt.qecc.circuit_synthesis.ft_search._core.blocks import BlockSpec
+from mqt.qecc.circuit_synthesis.ft_search._core.circuit import Circuit, metrics
 from mqt.qecc.circuit_synthesis.ft_search._core.complete import complete
 from mqt.qecc.circuit_synthesis.ft_search._core.config import K_CRIGER, PROFILES, Context, profile
-from mqt.qecc.circuit_synthesis.ft_search._core.design import Design, compile_node, make_node
+from mqt.qecc.circuit_synthesis.ft_search._core.design import Design, ancilla_states, compile_node, make_node
 from mqt.qecc.circuit_synthesis.ft_search._core.evaluation import evaluate_cached, proposals
 from mqt.qecc.circuit_synthesis.ft_search._core.gauge import Gadget
 from mqt.qecc.circuit_synthesis.ft_search._core.moves import families, split
@@ -38,9 +41,14 @@ from mqt.qecc.circuit_synthesis.ft_search._core.solvers import (
     TakeoverSolver,
     edit,
 )
-from mqt.qecc.circuit_synthesis.ft_search._core.verify import check_ft, check_noiseless
+from mqt.qecc.circuit_synthesis.ft_search._core.verify import check_ft, check_noiseless, gf2_row_basis
 
 from .helpers import color_17_1_5, heuristic_prep, load_code, prep_circuit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from mqt.qecc.circuit_synthesis.ft_search._core.design import Node
 
 # the polish passes: on an FT design every proposal stays FT
 FT_PRESERVING = {"prune", "sharedflag", "orderdepth", "takeover"}
@@ -54,18 +62,47 @@ def _code_design(name: str, t: int) -> Design:
     return Design(make_node("D", prep_circuit(heuristic_prep(code)), code.zero_state()), t)
 
 
-class _FirstChecksBlock(BlockSolver):
-    """A Z block on the first five checks of the basis: no cover ILP, so the design does not depend on a time limit.
+# The heuristic preparation circuit of |0_L> of the [[15,1,3]] tetrahedral code, and a preparation circuit of the
+# ancilla state of a Z block on the first five checks of its basis. The test stores both, so that the design does not
+# depend on the results of the circuit synthesis, which can differ between environments.
+_TETRAHEDRAL_PREP = """
+R 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+H 0 1 2 7
+CX 7 14 7 13 2 13 7 12 2 10 0 7 1 12 2 9 1 11 2 6 1 9 13 11 2 5 1 8 7 6 2 3 1 4 0 3 7 4 0 1 4 5 1 2
+"""
+_TETRAHEDRAL_ANCILLA = """
+R 4 5 2 6 3 8 7 0 1
+H 3 8 7 0
+CX 7 2 0 6 3 5 8 0 6 1 8 4 5 1 8 7 1 8 7 3
+"""
 
-    On the [[15,1,3]] tetrahedral code at t = 2, these checks leave only second-order failures.
+
+def _tetrahedral_design() -> Design:
+    """The stored preparation circuit of the [[15,1,3]] tetrahedral code at fault distance 2, without checks."""
+    prep = Circuit.from_stim(stim.Circuit(_TETRAHEDRAL_PREP))
+    return Design(make_node("D", prep, load_code("tetrahedral").zero_state()), 2)
+
+
+class _FirstChecksBlock(BlockSolver):
+    """A Z block on the first five checks of the basis, with the stored ancilla preparation circuit.
+
+    On the stored tetrahedral design at t = 2, the block leaves only second-order failures. The solver uses no cover
+    ILP and no circuit synthesis, so the design depends on no time limit and on no environment.
     """
 
     def __init__(self) -> None:
         """A Z block of the "full" kind with a fixed check set."""
         super().__init__("Z", "full")
 
-    def _covers(self, node, basis, t, ctx):  # ruff: ignore[no-self-use, unused-method-argument]  (BlockSolver interface)
-        return [("", basis[:5])]
+    def propose(self, design: Design, path: tuple[int, ...], ctx: Context) -> Iterator[tuple[str, Node]]:  # ruff: ignore[no-self-use, unused-method-argument]  (solver interface)
+        """Yield the one block."""
+        node = design.node(path)
+        spec = BlockSpec("Z", gf2_row_basis(node.target.sz)[:5])
+        full, target = ancilla_states(spec)
+        ancilla = Circuit.from_stim(stim.Circuit(_TETRAHEDRAL_ANCILLA))
+        block = copy.deepcopy(node)
+        block.add_block(spec, make_node(f"{node.name}.Z0", ancilla, full, target, origin="stored"))
+        yield "blockZ:first5:stored", block
 
 
 def _flags(d: Design) -> int:
@@ -89,7 +126,7 @@ def designs():
         one_block = proposals(BlockSolver("X", "weight"), bare, (), ctx)[0][1]
         done = [d for _, d, _ in complete(one_block, ctx, with_circuit=False, polish_budget=5)]
         late = proposals(CrigerSolver("greedy", 80, late=True), one_block, (), ctx)[0][1]  # from the completion's memo
-        low2 = proposals(_FirstChecksBlock(), _code_design("tetrahedral", 2), (), ctx)[0][1]
+        low2 = proposals(_FirstChecksBlock(), _tetrahedral_design(), (), ctx)[0][1]
         assert check_ft(low2.circuit(), low2.root.state, 1).ok
         assert not check_ft(low2.circuit(), low2.root.state, 2, first_fail=True).ok
         done += [d for _, d, _ in complete(low2, ctx, with_circuit=False, polish_budget=5)]
