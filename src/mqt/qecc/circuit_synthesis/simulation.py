@@ -148,8 +148,9 @@ class NoisyNDFTStatePrepSimulator(ABC):
         limits the batch size. In both cases, it stops before a batch that would exceed ``max_shots`` shots.
 
         Returns:
-            The logical error rate per logical qubit (logical errors over accepted shots, divided by k), the
-            acceptance rate (accepted shots over all shots), the number of logical errors and the number of shots.
+            The logical error rate per logical qubit (accepted shots with at least one failed logical qubit, over
+            accepted shots, divided by k), the acceptance rate (accepted shots over all shots), the number of
+            logical errors and the number of shots.
 
         Raises:
             ValueError: If ``max_shots`` is less than 1.
@@ -211,7 +212,9 @@ class NoisyNDFTStatePrepSimulator(ABC):
 
         Returns:
             The logical error rate per logical qubit, the acceptance rate, the number of logical errors and the
-            number of shots.
+            number of shots. A logical error is an accepted shot in which at least one logical qubit fails. The
+            logical error rate per logical qubit is the number of logical errors divided by the number of accepted
+            shots and by k. It is not the failure rate of a single logical qubit.
         """
         noisy_circ = self._build_noisy_circuit(noise)
         sampler = noisy_circ.compile_sampler()
@@ -253,7 +256,9 @@ class NoisyNDFTStatePrepSimulator(ABC):
 
         Returns:
             The logical error rate per logical qubit, the acceptance rate, the number of logical errors and the
-            number of shots.
+            number of shots. A logical error is an accepted shot in which at least one logical qubit fails. The
+            logical error rate per logical qubit is the number of logical errors divided by the number of accepted
+            shots and by k. It is not the failure rate of a single logical qubit.
         """
         noisy_circ = self._build_noisy_gadget(noise, p)
         sampler = noisy_circ.compile_sampler()
