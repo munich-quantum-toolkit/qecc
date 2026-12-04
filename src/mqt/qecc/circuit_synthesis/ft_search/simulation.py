@@ -54,7 +54,8 @@ def logical_error_rate(
             ``min_errors`` logical errors. None: no limit, which never ends if no logical error occurs.
 
     Returns:
-        Logical error rate per logical qubit, acceptance rate, number of logical errors, number of shots.
+        Logical error rate per logical qubit, acceptance rate, number of logical errors, number of shots, as
+        returned by `NoisyNDFTStatePrepSimulator.logical_error_rate`.
     """
     model = CircuitLevelNoiseIdlingParallel(p, p, p, p, p / 100, resets_alap=True) if noise is None else noise
     sim = VerificationNDFTStatePrepSimulator(circ if isinstance(circ, stim.Circuit) else circ.circuit, code, zero_state)

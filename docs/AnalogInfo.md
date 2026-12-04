@@ -7,11 +7,11 @@ progress. The main functionality is provided in the {code}`simulators` module,
 which contains the main classes that can be used to conduct several types of
 simulations:
 
-- {code}`ATD_Simulator`: Analog Tanner graph decoding,
-- {code}`Single-Shot Simulator`: Analog Single-Shot decoding with meta checks.
-- {code}`QSS_Simulator`: Quasi-Single-Shot decoding, and
+- {code}`AtdSimulator`: Analog Tanner graph decoding.
+- {code}`SingleShotSimulator`: Analog single-shot decoding with meta checks.
+- {code}`QssSimulator`: Quasi-single-shot decoding.
 
-Moreover, {code}`memory_experiment` contains methods for analog overlapping
+Moreover, {code}`memory_experiment_v2` contains methods for analog overlapping
 window decoding, in particular the {code}`decode_multiround` method.
 
 ## Results
@@ -39,11 +39,6 @@ distances of the constructed codes using the GAP library QDistRnd
 ## Utils
 
 Here we present an overview of the functionality of the utils package.
-
-### Plotting
-
-The {code}`plotting` directory contains the code used to plot the results in the
-paper {cite:labelpar}`berent2023analog`.
 
 ### Data Utils
 

@@ -352,9 +352,8 @@ A possible disadvantage of the above approach is that the verification circuits
 are non-deterministic. This means that we potentially have to run the circuit
 multiple times to successfully prepare the state. This can be circumvented by
 using the information gained from the verification measurements to possibly
-identify the dangerous error and correct it. If this this is done for every
-possible (single) error, we refer to the state preparation as deterministic
-[^3].
+identify the dangerous error and correct it. If this is done for every possible
+(single) error, we refer to the state preparation as deterministic [^3].
 
 For small codes ($d < 5$), the deterministic verification considers only a
 single fault. This problem is still tractable and can be solved in an optimal
@@ -420,8 +419,9 @@ det_verify_x.det_correction
 
 For the case where the non-deterministic verification measurements need to be
 flagged (not the case for the Steane code), the `hook_corrections` attribute
-contains the additional stabilizer measurements and corrections in the same
-format as the `det_correction` attribute.
+contains the additional stabilizer measurements and corrections. It is a list
+with one entry per non-deterministic verification stabilizer. Each entry has the
+same format as the `det_correction` attribute.
 
 ```{code-cell} ipython3
 det_verify_x.hook_corrections
