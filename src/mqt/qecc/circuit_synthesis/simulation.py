@@ -208,6 +208,10 @@ class NoisyNDFTStatePrepSimulator(ABC):
             max_shots: The maximum number of shots. The simulation stops before a batch that would exceed it, also
                 if it has sampled fewer than ``shots`` shots or found fewer than ``min_errors`` logical errors. None
                 means no limit.
+
+        Returns:
+            The logical error rate per logical qubit, the acceptance rate, the number of logical errors and the
+            number of shots.
         """
         noisy_circ = self._build_noisy_circuit(noise)
         sampler = noisy_circ.compile_sampler()
