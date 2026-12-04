@@ -71,7 +71,7 @@ python -m pip install mqt.qecc
 Verify the installation:
 
 ```console
-python -c "import mqt.qecc; print(mqt.qecc.__version__)"
+python -c "from importlib.metadata import version; print(version('mqt.qecc'))"
 ```
 
 This prints the installed package version.
