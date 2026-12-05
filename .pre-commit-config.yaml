@@ -58,7 +58,7 @@ repos:
 
   ## Check pyproject.toml file
   - repo: https://github.com/henryiii/validate-pyproject-schema-store
-    rev: 2026.11.26
+    rev: 2026.11.27
     hooks:
       - id: validate-pyproject
         priority: 0
@@ -123,7 +123,7 @@ repos:
 
   ## Format Markdown files with rumdl
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.7
+    rev: v0.3.8
     hooks:
       - id: rumdl
         args: [--fix]
