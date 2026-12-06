@@ -306,7 +306,7 @@ router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t=t
 layers = router.split_layer_terminal_pairs(terminal_pairs)
 
 ```
-The main difference is that we specify the maximum number of overlaps per component by `max_overlap`:
+Here, we allow overlapping paths, but all paths routed first and second in the same layer need to be vertex disjoint. For more details, see paper (3). We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
 
 ```{code-cell} ipython3
 max_overlap = 5
