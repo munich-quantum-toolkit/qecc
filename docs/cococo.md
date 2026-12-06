@@ -298,11 +298,9 @@ dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
     q,
     num_gates,
 )
-
-# use the same circuit:
-pairs = [(8, 13), (15, 2), (9, 10), (0, 3), (23, 20), (1, 19), (4, 6), (22, 5), (13, 20), (2, 1), (10, 6), (0, 3), (23, 15), (9, 19), (5, 4), (8, 22), (3, 20), (1, 19), (6, 10), (4, 0), (2, 15), (22, 9), (13, 5), (8, 23), (3, 1), (8, 19)]
 terminal_pairs = layouts.translate_layout_circuit(pairs, layout)
-router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t=t, metric = "exact", use_dag = True)
+t = 4
+router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t = t, metric = "exact", use_dag = True)
 layers = router.split_layer_terminal_pairs(terminal_pairs)
 
 ```
@@ -310,8 +308,10 @@ Here, we allow overlapping paths, but all paths routed first and second in the s
 
 ```{code-cell} ipython3
 max_overlap = 5
-router = utils.TeleportationRouter(g, data_qubit_locs, factories, valid_path="cc", t=t, metric="exact" use_dag=True, seed=1)
+router = utils.TeleportationRouter(g, data_qubit_locs, factories, valid_path="cc", t=t, metric="exact", use_dag=True, seed=1)
 router.find_total_fine_grained_vdp_dyn(layers, None, None, max_overlap = max_overlap, layout = layout, testing = True)
+depth_fg = len(router.routes_by_layer)
+print("Len of schedule (fg): ", depth_fg)
 ```
 
 Later, we can combine the fine-grained scheme with movable logical qubit:
@@ -357,7 +357,7 @@ print("Len of schedule (fg+mov.): ", len(schedule))
 Using movable logical qubit further reduce the routed depth by the fine-grained scheme.
 
 ```{code-cell} ipython3
-print("Reduction Delta: ", len(vdp_layers) - len(schedule))
+print("Reduction Delta: ", depth_fg - len(schedule))
 ```
 
 A larger example, with larger absolute improvement, can be found 
