@@ -599,7 +599,7 @@ class BasicRouter:
         factory_times: dict[pos, int],  # ruff:ignore[unused-method-argument]
         max_overlap: int = 5,
     ) -> list[Gate]:
-        """Find fine grained VDP."""
+        """This is the fine-grained version of the find_max_vdp_set function"""
         paths_current_layer = []
         gates_current_layer = list(layer)
         remainder_terminal_pairs = []
@@ -859,9 +859,7 @@ class BasicRouter:
     ) -> tuple[list[VdpDict] | None, None]:
         """`max_overlap`: int.
 
-            only used for overlap_type="strict_k": the largest overlap component allowed.
-            Ignored for "strict2", which is fixed at 2 by definition.
-
+        This is the parallel version of find_total_vdp_layers_dyn for the fine-grained scheme
         Returns (fg_layers, None), where `fg_layers` is a list of per-layer
         {gate: path} dicts ordered by layer index.
         """

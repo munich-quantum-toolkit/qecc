@@ -291,7 +291,7 @@ g, data_qubit_locs, factory_ring = layouts.gen_layout_scalable(layout_type, m, n
 layout = dict(enumerate(data_qubit_locs)) 
 
 q = len(data_qubit_locs)
-j = 8 #the number of gates per logical layer
+j = 8 
 num_gates = q * 2
 dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
     j,
@@ -299,7 +299,7 @@ dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
     num_gates,
 )
 
-#randomly chosen circuit:
+# use the same circuit:
 pairs = [(8, 13), (15, 2), (9, 10), (0, 3), (23, 20), (1, 19), (4, 6), (22, 5), (13, 20), (2, 1), (10, 6), (0, 3), (23, 15), (9, 19), (5, 4), (8, 22), (3, 20), (1, 19), (6, 10), (4, 0), (2, 15), (22, 9), (13, 5), (8, 23), (3, 1), (8, 19)]
 terminal_pairs = layouts.translate_layout_circuit(pairs, layout)
 router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t=t, metric = "exact", use_dag = True)
@@ -322,7 +322,7 @@ max_iters = 100
 T_start = 100.0
 T_end = 0.1
 alpha = 0.95
-t=4 #mock value for cnot circuit
+t=4 
 radius = 10
 k_lookahead = 5
 steiner_init_type = "full_random"
@@ -351,7 +351,7 @@ schedule, _ = router.optimize_layers(
     stimtest = True,
 )
 
-print("Len of schedule (fg+sa): ", len(schedule))
+print("Len of schedule (fg+mov.): ", len(schedule))
 ```
 
 Using movable logical qubit further reduce the routed depth by the fine-grained scheme.
@@ -359,3 +359,6 @@ Using movable logical qubit further reduce the routed depth by the fine-grained 
 ```{code-cell} ipython3
 print("Reduction Delta: ", len(vdp_layers) - len(schedule))
 ```
+
+A larger example, with larger absolute improvement, can be found 
+[here](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/fine_grained_examples.ipynb).
