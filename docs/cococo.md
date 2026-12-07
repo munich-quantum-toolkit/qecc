@@ -27,7 +27,10 @@ in principle be adapted for e.g. the folded surface code substrate as described
 in Fig. 8 of (1), by adapting the Dijkstra routine.
 
 The routing routines for movable qubits (2) are tailored for the color code as
-well and would require more fundamental changes to allow other codes.
+well and would require more fundamental changes to allow other codes. Flexible 
+auxiliary qubit placement (3) further improves the routing scheme in (2). The 
+current version supports only CNOT gates. Adding support for T gates would be 
+a natural extension.
 
 ## Layouts
 
@@ -268,15 +271,15 @@ A larger example, with larger absolute improvement, can be found in
 
 
 ## Using flexible auxiliary qubit placement  (3)
-The flexibility of logical operators in the color codes allows more freedom in auxiliary qubit placement
-compared to the surface codes. By specifying the position of the auxiliary qubit during the CNOT gate, one can further reduce the routed depth. The functions for this `fine-grained` routing is again in BasicRouter. 
+`BasicRouter` has been extended to support fine-grained routing. The static 
+version finds the routing paths. The fine-grained version also determines 
+where to place auxiliary qubits and in what order to route the gates.
 
 ## Selected Examples
 
 ### fine-grained routing
 
-The setting of fine-grained routing is similar as previous. 
-
+The setup for fine-grained routing is similar to that of the static version.
 
 ```{code-cell} ipython3
 import mqt.qecc.cococo.utils_routing as utils
@@ -304,7 +307,8 @@ router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t =
 layers = router.split_layer_terminal_pairs(terminal_pairs)
 
 ```
-Here, we allow overlapping paths, but all paths routed first and second in the same layer need to be vertex disjoint. For more details, see paper (3). We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
+
+Paths may overlap within a layer, but within each routing step (first or second), the paths must be pairwise vertex-disjoint. See paper (3) for details. We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
 
 ```{code-cell} ipython3
 max_overlap = 5
@@ -314,7 +318,7 @@ depth_fg = len(router.routes_by_layer)
 print("Len of schedule (fg): ", depth_fg)
 ```
 
-Later, we can combine the fine-grained scheme with movable logical qubit:
+Next, we can combine the fine-grained routing scheme with movable logical qubits.
 
 
 ```{code-cell} ipython3
@@ -353,8 +357,7 @@ schedule, _ = router.optimize_layers(
 
 print("Len of schedule (fg+mov.): ", len(schedule))
 ```
-
-Using movable logical qubit further reduce the routed depth by the fine-grained scheme.
+Using movable logical qubits further reduces the routing depth achieved by the fine-grained scheme.
 
 ```{code-cell} ipython3
 print("Reduction Delta: ", depth_fg - len(schedule))

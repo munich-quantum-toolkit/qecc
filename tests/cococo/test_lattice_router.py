@@ -315,7 +315,7 @@ def _cnot_instance(num_gates_factor: float) -> tuple[nx.Graph, list[pos], dict[i
 
 
 def _assert_valid_fine_layer(routes: dict[Gate, RouteInfo]) -> None:
-    """Check the ancilla and T-junction region of every fine-grained route in one layer."""
+    """Check that every T-junction window contains the ancilla, stays inside the path, and is used by no other path."""
     for gate, route_info in routes.items():
         assert route_info.junction_lo is not None
         assert route_info.junction_hi is not None
@@ -387,9 +387,10 @@ def test_fine_grained_plus_movable(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             route_info = entry["fine_routes"][control, target]
             assert route_info.junction_lo is not None
             assert route_info.junction_hi is not None
+            # Every Steiner branch starts inside its CNOT's T-junction window
             assert branch[0] in route_info.path[route_info.junction_lo : route_info.junction_hi + 1]
             # the part routed second moves onto the new terminal
             expected_move = "target" if route_info.first_part == "control" else "control"
             assert entry["move_type"][key_tree] == expected_move
             num_trees += 1
-    assert num_trees > 0
+    assert num_trees > 0 # at least one Steiner tree was checked
