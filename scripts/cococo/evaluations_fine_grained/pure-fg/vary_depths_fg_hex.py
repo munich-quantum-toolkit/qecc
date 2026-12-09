@@ -5,7 +5,7 @@
 #
 # Licensed under the MIT License
 
-"""fg-bench"""
+"""fg-bench."""
 
 import datetime as dt
 import json
@@ -82,7 +82,7 @@ reduce_steiner = True
 idle_move_type = "later"
 reduce_init_steiner = False
 
-max_overlap = 8 
+max_overlap = 8
 
 terminal_pairs_list = []
 for pairs in pairs_lst[:n_circ]:
@@ -126,7 +126,6 @@ for num_gates in gates_list:
         results_temp_st.append(vdp_layers.copy())
         print("coarse grained depth: ", len(vdp_layers))
 
-
         # log
         dag = dag_helper.terminal_pairs_into_dag(temp_circuit, layout)
         layers = []
@@ -153,30 +152,27 @@ for num_gates in gates_list:
                 quilt.split_layer_terminal_pairs(temp_circuit),
                 None,
                 None,
-                max_overlap = max_overlap,
+                max_overlap=max_overlap,
                 layout=layout,
                 testing=True,
             )
-            fine_routes = {
-                idx: dict(routes) for idx, routes in quilt.routes_by_layer.items()
-            }
+            fine_routes = {idx: dict(routes) for idx, routes in quilt.routes_by_layer.items()}
             print("fine grained depth: ", len(fine_routes))
             results_temp_opt.append(fine_routes)
-
 
     results_list_st.append(results_temp_st)
     results_list_opt.append(results_temp_opt)
     layers_tot.append(layers_temp)
 
     save = [results_list_st, results_list_opt, layers_tot]
-    with open(path, "wb") as f:
+    with pathlib.Path(path).open("wb") as f:
         pickle.dump(save, f)
 end = time.time()
 print("total runtime: ", end - start)
 
 
 # reload
-with open(path, "rb") as f:
+with pathlib.Path(path).open("rb") as f:
     saved = pickle.load(f)
 [results_list_st, results_list_opt, layers_tot] = saved
 

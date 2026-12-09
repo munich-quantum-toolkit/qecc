@@ -9,8 +9,8 @@
 
 from __future__ import annotations
 
-import random
 import pickle  # ruff:ignore[suspicious-pickle-import]
+import random
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -22,7 +22,9 @@ from mqt.qecc.cococo.types import RouteInfo
 
 if TYPE_CHECKING:
     from pathlib import Path
+
     import networkx as nx
+
     from mqt.qecc.cococo.types import Gate, Layout, pos
 
 
@@ -432,4 +434,4 @@ def test_fine_grained_plus_movable(tmp_path: Path, monkeypatch: pytest.MonkeyPat
             expected_move = "target" if route_info.first_part == "control" else "control"
             assert entry["move_type"][key_tree] == expected_move
             num_trees += 1
-    assert num_trees > 0 # at least one Steiner tree was checked
+    assert num_trees > 0  # at least one Steiner tree was checked

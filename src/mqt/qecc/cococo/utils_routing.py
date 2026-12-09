@@ -607,7 +607,7 @@ class BasicRouter:
         factory_times: dict[pos, int],  # ruff:ignore[unused-method-argument]
         max_overlap: int = 5,
     ) -> list[Gate]:
-        """This is the fine-grained version of the find_max_vdp_set function"""
+        """This is the fine-grained version of the find_max_vdp_set function."""
         paths_current_layer = []
         gates_current_layer = list(layer)
         remainder_terminal_pairs = []
@@ -1821,7 +1821,7 @@ class TeleportationRouter(BasicRouter):
         for danger_qubit in danger_qubits_idling:
             # go through gaps and take the one to which a path is available
             path_idle = None
-            for gap in available_gaps:  
+            for gap in available_gaps:
                 # skip the gap if it is currently occupied by some path
                 flag_skip = False
 

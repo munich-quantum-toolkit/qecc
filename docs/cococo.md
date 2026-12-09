@@ -27,10 +27,10 @@ in principle be adapted for e.g. the folded surface code substrate as described
 in Fig. 8 of (1), by adapting the Dijkstra routine.
 
 The routing routines for movable qubits (2) are tailored for the color code as
-well and would require more fundamental changes to allow other codes. Flexible 
-auxiliary qubit placement (3) further improves the routing scheme in (2). The 
-current version supports only CNOT gates. Adding support for T gates would be 
-a natural extension.
+well and would require more fundamental changes to allow other codes. Flexible
+auxiliary qubit placement (3) further improves the routing scheme in (2). The
+current version supports only CNOT gates. Adding support for T gates would be a
+natural extension.
 
 ## Layouts
 
@@ -269,17 +269,18 @@ In the first layer one can see that a tree for moving a data qubit was found.
 A larger example, with larger absolute improvement, can be found in
 [the notebook mentioned above](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/movable_qubit_router_examples.ipynb).
 
+## Using flexible auxiliary qubit placement (3)
 
-## Using flexible auxiliary qubit placement  (3)
-`BasicRouter` has been extended to support fine-grained routing. The static 
-version finds the routing paths. The fine-grained version also determines 
-where to place auxiliary qubits and in what order to route the gates.
+`BasicRouter` has been extended to support fine-grained routing. The static
+version finds the routing paths. The fine-grained version also determines where
+to place auxiliary qubits and in what order to route the gates.
 
 ## Selected Examples
 
 ### fine-grained routing
 
-The setup for fine-grained routing is the same as that of the coarse-grained version.
+The setup for fine-grained routing is the same as that of the coarse-grained
+version.
 
 ```{code-cell} ipython3
 import mqt.qecc.cococo.utils_routing as utils
@@ -291,10 +292,10 @@ n = 2
 factories = []
 remove_edges = False
 g, data_qubit_locs, factory_ring = layouts.gen_layout_scalable(layout_type, m, n, factories, remove_edges)
-layout = dict(enumerate(data_qubit_locs)) 
+layout = dict(enumerate(data_qubit_locs))
 
 q = len(data_qubit_locs)
-j = 8 
+j = 8
 num_gates = q * 2
 dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
     j,
@@ -308,7 +309,11 @@ router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t =
 layers = router.split_layer_terminal_pairs(terminal_pairs)
 
 ```
-In the fine-grained routing, paths may overlap within a layer, but within each routing step (first or second), the paths must be pairwise vertex-disjoint. See paper (3) for details. We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
+
+In the fine-grained routing, paths may overlap within a layer, but within each
+routing step (first or second), the paths must be pairwise vertex-disjoint. See
+paper (3) for details. We add the parameter `max_overlap` to restrict the number
+of paths allowed for each component:
 
 ```{code-cell} ipython3
 max_overlap = 5
@@ -318,15 +323,16 @@ depth_fg = len(router.routes_by_layer)
 print("Len of schedule (fg): ", depth_fg)
 ```
 
-Next, we can combine the fine-grained routing scheme with movable logical qubits. To enable fine-grained routing, pass `vdp_type = "fine"`  to `optimize_layers`. The default is `vdp_type = "coarse"` .
-
+Next, we can combine the fine-grained routing scheme with movable logical
+qubits. To enable fine-grained routing, pass `vdp_type = "fine"` to
+`optimize_layers`. The default is `vdp_type = "coarse"` .
 
 ```{code-cell} ipython3
 max_iters = 100
 T_start = 100.0
 T_end = 0.1
 alpha = 0.95
-t=4 
+t=4
 radius = 10
 k_lookahead = 5
 steiner_init_type = "full_random"
@@ -357,11 +363,13 @@ schedule, _ = router.optimize_layers(
 
 print("Len of schedule (fg+mov.): ", len(schedule))
 ```
-Using movable logical qubits further reduces the routing depth achieved by the fine-grained scheme.
+
+Using movable logical qubits further reduces the routing depth achieved by the
+fine-grained scheme.
 
 ```{code-cell} ipython3
 print("Reduction Delta: ", depth_fg - len(schedule))
 ```
 
-A larger example, with larger absolute improvement, can be found 
+A larger example, with larger absolute improvement, can be found
 [here](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/fine_grained_examples.ipynb).
