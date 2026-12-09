@@ -43,6 +43,8 @@ See the [uv documentation][uv] for more information.
 
 :::::
 
+Install the package in an active Python virtual environment.
+
 ::::{tab-set}
 :sync-group: installer
 
@@ -69,7 +71,7 @@ python -m pip install mqt.qecc
 Verify the installation:
 
 ```console
-python -c "import mqt.qecc; print(mqt.qecc.__version__)"
+python -c "from importlib.metadata import version; print(version('mqt.qecc'))"
 ```
 
 This prints the installed package version.
@@ -150,7 +152,7 @@ guidelines and workflows, see {doc}`contributing`.
    repository, clone the repository locally.
 
    ```console
-   git clone git@github.com/munich-quantum-toolkit/qecc.git mqt-qecc
+   git clone git@github.com:munich-quantum-toolkit/qecc.git mqt-qecc
    ```
 
    :::
@@ -219,7 +221,7 @@ guidelines and workflows, see {doc}`contributing`.
    running:
 
    ```console
-   nox -s lint
+   uvx nox -s lint
    ```
 
    They can also be run automatically on every commit via [{code}`prek`][prek]
@@ -260,7 +262,8 @@ guidelines and workflows, see {doc}`contributing`.
    ```
 
 <!-- Links -->
-[nox]: https://nox.thea.codes/en/stable/
-[prek]: https://prek.j178.dev
-[uv]: https://docs.astral.sh/uv/
-[ruff]: https://docs.astral.sh/ruff/
+
+[nox]: <https://nox.thea.codes/en/stable/>
+[prek]: <https://prek.j178.dev>
+[uv]: <https://docs.astral.sh/uv/>
+[ruff]: <https://docs.astral.sh/ruff/>

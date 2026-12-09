@@ -18,6 +18,7 @@ import z3
 from mqt.qecc import mod2
 
 from ...codes.core.pauli import CheckMatrix, StabilizerTableau, pauli_row_echelon
+from ..circuit_utils import depth
 from ..circuits import CliffordIsometry, CNOTCircuit
 from .encoding_interface import (
     CliffordDepthEncoding,
@@ -41,7 +42,7 @@ from .verification import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     import numpy.typing as npt
 
@@ -63,7 +64,7 @@ def synthesize_isometry_exact(
     x_logicals: StabilizerTableau | CheckMatrix | None = None,
     z_logicals: StabilizerTableau | CheckMatrix | None = None,
     verify: bool = True,
-    allow_qubit_permutation: bool = True,
+    allow_qubit_permutation: bool | None = None,
     gate_set: dict[str, type[SymbolicGateOperation]] | None = None,
     use_symmetry_breaking: bool = False,
     max_two_qubit_gates: int | None = None,
@@ -86,9 +87,17 @@ def synthesize_isometry_exact(
             and CSS_ISOMETRY with X-type checks. Must be a StabilizerTableau for Clifford synthesis.
         z_logicals: Logical Z operators. Required for CLIFFORD_UNITARY, CLIFFORD_ISOMETRY,
             and CSS_ISOMETRY with Z-type checks. Must be a StabilizerTableau for Clifford synthesis.
-        verify: Whether to verify synthesized circuit.
-        allow_qubit_permutation: Allow qubit permutation in the terminal constraint.
-        gate_set: Custom gate set. If None, uses the standard gate set for the inferred family.
+        verify: Whether to verify the synthesized circuit. If the circuit fails verification, the result has
+            status ``ERROR``.
+        allow_qubit_permutation: Allow qubit permutation in the terminal constraint. If None, the
+            permutation is allowed for every Clifford target kind except ``CLIFFORD_UNITARY``. For a
+            ``CLIFFORD_UNITARY`` target with ``True``, the circuit implements the target only up to a
+            permutation of the input qubits, and the result does not report this permutation. CSS
+            synthesis ignores this argument.
+        gate_set: Custom gate set. If None, uses the standard gate set for the inferred family. CSS
+            synthesis always uses the fixed basis of CNOT and identity gates. For CSS targets, the gate
+            set is only checked against this basis, so it may contain only CNOT and identity gates, and
+            leaving a gate out of the set does not exclude it.
         use_symmetry_breaking: Add symmetry-breaking constraints to prune the SAT search space.
         max_two_qubit_gates: Maximum total number of two-qubit (CX/CNOT) gates allowed in the
             circuit. Only meaningful for depth-optimal synthesis, where it constrains the CNOT
@@ -111,7 +120,9 @@ def synthesize_isometry_exact(
         SynthesisResult with circuit and metadata.
 
     Raises:
-        ValueError: If parameters are invalid.
+        ValueError: If parameters are invalid. This includes stabilizer generators that do not commute, a
+            ``STABILIZER_STATE`` target with fewer than ``n`` independent generators, and gates in ``gate_set``
+            that a CSS target does not support.
     """
     if gate_set is None:
         gate_set = get_standard_clifford_gate_set() if target_kind in _CLIFFORD_KINDS else get_standard_css_gate_set()
@@ -127,6 +138,8 @@ def synthesize_isometry_exact(
 
     if target_kind in _CLIFFORD_KINDS:
         assert isinstance(target, StabilizerTableau)
+        if allow_qubit_permutation is None:
+            allow_qubit_permutation = target_kind != TargetKind.CLIFFORD_UNITARY
         return _synthesize_clifford(
             target,
             target_kind,
@@ -280,26 +293,32 @@ def _make_success_result(
     postprocess: Callable[[CliffordIsometry | CNOTCircuit], CliffordIsometry | CNOTCircuit] | None,
     proven_optimal: bool = False,
 ) -> SynthesisResult:
-    """Extract a SAT model into a SynthesisResult."""
+    """Extract a SAT model into a SynthesisResult.
+
+    If ``verify`` is set and the circuit fails verification, the result has status ``ERROR`` and keeps the circuit
+    for inspection.
+    """
     circuit: CliffordIsometry | CNOTCircuit = encoding.extract_circuit(model)
     if postprocess is not None:
         circuit = postprocess(circuit)
-    actual_resources = encoding.compute_actual_resources(model)
     verified = verify and verify_fn(circuit)
-    if is_depth:
-        opt_depth = actual_resources
-        opt_gate_count = _circuit_gate_count(circuit)
-    else:
-        opt_gate_count = actual_resources
-        opt_depth = _circuit_depth(circuit)
-    resource_name = "depth" if is_depth else "gates"
+    if verify and not verified:
+        return SynthesisResult(
+            status=SynthesisStatus.ERROR,
+            circuit=circuit,
+            message="The synthesized circuit fails verification against the target",
+            gate_set=encoding.gate_set,
+        )
+    gate_count = _circuit_gate_count(circuit)
+    circuit_depth = _circuit_depth(circuit)
+    message = f"Found solution with depth {circuit_depth}" if is_depth else f"Found solution with {gate_count} gates"
     return SynthesisResult(
         status=SynthesisStatus.SUCCESS,
         circuit=circuit,
-        gate_count=opt_gate_count,
-        depth=opt_depth,
+        gate_count=gate_count,
+        depth=circuit_depth,
         verified=verified,
-        message=f"Found solution with {actual_resources} {resource_name}",
+        message=message,
         gate_set=encoding.gate_set,
         proven_optimal=proven_optimal,
     )
@@ -330,26 +349,36 @@ def _descend_to_optimum(
     verify_fn: Callable[[CliffordIsometry | CNOTCircuit], bool],
     postprocess: Callable[[CliffordIsometry | CNOTCircuit], CliffordIsometry | CNOTCircuit] | None,
     max_timeout: int,
+    unsat_bounds: Collection[int] = (),
 ) -> SynthesisResult:
     """Tighten a known solution by descending from ``sat_bound - 1`` (backoff Phase B).
 
-    Each lower bound is solved at ``max_timeout`` seconds. Returns the best result found,
-    with ``proven_optimal`` set when a lower bound is proven UNSAT or all smaller bounds
-    are exhausted SAT.
+    Each lower bound is solved at ``max_timeout`` seconds, except the bounds in ``unsat_bounds``,
+    which are already proven UNSAT. A SAT bound replaces the best result. The descent stops at the
+    first bound that the solver does not resolve. For a monotone encoding, the descent also stops at
+    the first UNSAT bound, because that bound proves all smaller bounds UNSAT. For other encodings, an
+    UNSAT bound does not prove anything about the smaller bounds, so the descent continues.
+
+    Returns:
+        The best result found. ``proven_optimal`` is set only when all bounds below the returned
+        solution are proven UNSAT.
     """
-    proven = False
+    proven = True
     for b in range(sat_bound - 1, lower_bound - 1, -1):
-        result, solver = _solve_bound(encoding, target, k, b, max_timeout)
+        if b in unsat_bounds:
+            result = z3.unsat
+        else:
+            result, solver = _solve_bound(encoding, target, k, b, max_timeout)
         if result == z3.sat:
             best = _make_success_result(encoding, solver.model(), is_depth, verify, verify_fn, postprocess)
+            if best.status != SynthesisStatus.SUCCESS:
+                return best
         elif result == z3.unsat:
-            proven = True
+            if encoding.monotone:
+                break
+        else:  # The solver did not resolve the bound, so the best known result is all we have.
+            proven = False
             break
-        else:  # timeout: best known is all we have
-            break
-    else:
-        # Exhausted all smaller bounds — all SAT, so lower_bound is optimal.
-        proven = True
     best.proven_optimal = proven
     return best
 
@@ -376,8 +405,8 @@ def _search_with_exponential_backoff(
     ``max_timeout``.
 
     Phase B — descending refinement: once a SAT solution is found at bound
-    ``b``, descend from ``b - 1`` downward using ``max_timeout`` per bound.
-    Stops when UNSAT (optimal proven) or TIMEOUT (best-known solution returned).
+    ``b``, descend from ``b - 1`` downward using ``max_timeout`` per bound
+    (see :func:`_descend_to_optimum`).
 
     Args:
         encoding: Encoding strategy to use.
@@ -397,6 +426,7 @@ def _search_with_exponential_backoff(
     """
     gate_set = encoding.gate_set
     pending = list(range(lower_bound, upper_bound + 1))
+    unsat_bounds: set[int] = set()
     curr_timeout = min_timeout
 
     while pending:
@@ -406,9 +436,22 @@ def _search_with_exponential_backoff(
 
             if result == z3.sat:
                 best = _make_success_result(encoding, solver.model(), is_depth, verify, verify_fn, postprocess)
+                if best.status != SynthesisStatus.SUCCESS:
+                    return best
                 # Phase B: descend with max_timeout to tighten the solution.
                 return _descend_to_optimum(
-                    encoding, target, k, bound, lower_bound, best, is_depth, verify, verify_fn, postprocess, max_timeout
+                    encoding,
+                    target,
+                    k,
+                    bound,
+                    lower_bound,
+                    best,
+                    is_depth,
+                    verify,
+                    verify_fn,
+                    postprocess,
+                    max_timeout,
+                    unsat_bounds,
                 )
 
             if result == z3.unknown:
@@ -421,7 +464,9 @@ def _search_with_exponential_backoff(
                         message=f"Solver returned unknown at bound {bound}: {reason}",
                         gate_set=gate_set,
                     )
-            # z3.unsat: proven infeasible, not retried
+            if result == z3.unsat:
+                # Proven infeasible, so the search does not try this bound again.
+                unsat_bounds.add(bound)
 
         pending = still_pending
         if not pending or curr_timeout >= max_timeout:
@@ -456,9 +501,24 @@ def _prepare_clifford_target(
         z_logicals: Logical Z operators.
 
     Returns:
-        Tuple of (combined_target, k).
+        Tuple of (combined_target, k). The stabilizer rows of the target are independent.
+
+    Raises:
+        ValueError: If the stabilizer generators do not commute with each other or do not generate a stabilizer
+            group, or if their number of independent generators is not ``n - k``. For a stabilizer state,
+            ``k`` is 0.
     """
+    if not stabilizers.all_commute(stabilizers):
+        msg = "The stabilizer generators must commute with each other"
+        raise ValueError(msg)
+    stabilizers = _independent_stabilizer_generators(stabilizers)
     if target_kind == TargetKind.STABILIZER_STATE:
+        if stabilizers.num_rows() != stabilizers.n:
+            msg = (
+                f"Expected {stabilizers.n} independent stabilizer generators for a stabilizer state on "
+                f"{stabilizers.n} qubits, got {stabilizers.num_rows()}"
+            )
+            raise ValueError(msg)
         return stabilizers, 0
 
     if not isinstance(x_logicals, StabilizerTableau) or not isinstance(z_logicals, StabilizerTableau):
@@ -466,9 +526,32 @@ def _prepare_clifford_target(
         raise TypeError(msg)
 
     k = x_logicals.num_rows()
-
     target = _combine_stabilizers_and_logicals(stabilizers, k, x_logicals, z_logicals)
+    if stabilizers.num_rows() != stabilizers.n - k:
+        msg = (
+            f"Expected {stabilizers.n - k} independent stabilizer generators for {k} logical qubits on "
+            f"{stabilizers.n} qubits, got {stabilizers.num_rows()}"
+        )
+        raise ValueError(msg)
     return target, k
+
+
+def _independent_stabilizer_generators(stabilizers: StabilizerTableau) -> StabilizerTableau:
+    """Return independent generators of the stabilizer group, with their signs.
+
+    The reduction tracks the signs of products, so the returned generators generate the same signed group.
+
+    Raises:
+        ValueError: If the generators do not generate a stabilizer group, for example because they generate ``-I``.
+    """
+    if stabilizers.num_rows() == 0:
+        return stabilizers
+    echelon = pauli_row_echelon(stabilizers)
+    if echelon.n_global_phases != 1:
+        msg = "The stabilizer generators do not generate a stabilizer group, for example because they generate -I"
+        raise ValueError(msg)
+    rank = len(echelon.pivot_cols)
+    return StabilizerTableau(echelon.reduced.tableau.data[:rank], echelon.reduced.phase_exponents[:rank])
 
 
 def _combine_stabilizers_and_logicals(
@@ -560,8 +643,18 @@ def _circuit_gate_count(circuit: CliffordIsometry | CNOTCircuit) -> int:
 
 
 def _circuit_depth(circuit: CliffordIsometry | CNOTCircuit) -> int:
-    """Return the two-qubit-gate depth of a synthesized circuit."""
-    return circuit.depth()
+    """Return the depth of a synthesized circuit over the gates that ``_circuit_gate_count`` counts.
+
+    Single-qubit and two-qubit gates each take one layer. Identity and Pauli gates take no layer. The depth
+    objective minimizes this depth.
+    """
+    if isinstance(circuit, CNOTCircuit):
+        return circuit.depth()
+    counted = stim.Circuit()
+    for inst in circuit.to_stim_circuit():
+        if isinstance(inst, stim.CircuitInstruction) and inst.name in _SINGLE_QUBIT_CLIFFORD | _TWO_QUBIT_CLIFFORD:
+            counted.append(inst)
+    return depth(counted)
 
 
 def _gf2_rref_track(mat: npt.NDArray[np.int8]) -> tuple[npt.NDArray[np.int8], npt.NDArray[np.int8]]:
@@ -887,8 +980,9 @@ def _prepare_css_target(
 
     Returns:
         Tuple of (combined_target, k, m_x) where k is the number of logical qubits
-        and m_x is the number of stabilizers.
+        and m_x is the number of independent checks. The check rows of the target are independent.
     """
+    checks = CheckMatrix(mod2.row_basis(checks.matrix).astype(np.int8), pauli_type=checks.type)
     if target_kind == TargetKind.CSS_STATE:
         m_x = checks.num_rows()
         return checks, 0, m_x

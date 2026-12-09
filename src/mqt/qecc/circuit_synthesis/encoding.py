@@ -64,7 +64,8 @@ def depth_optimal_encoding_circuit_non_css(
 
     Returns:
         The encoding circuit as a :class:`CliffordIsometry`, or ``"UNSAT"`` if no circuit exists
-        in ``[min_depth, max_depth]`` (or a diagnostic string if the search is inconclusive).
+        in ``[min_depth, max_depth]`` (or a diagnostic string if the search is inconclusive or the
+        circuit fails verification).
     """
     assert code.x_logicals is not None
     assert code.z_logicals is not None
@@ -101,7 +102,8 @@ def _optimal_css_encoding_circuit(
     Shared implementation for the gate- and depth-optimal CSS encoders; delegates to
     :func:`~mqt.qecc.circuit_synthesis.exact.synthesize_isometry_exact` (see the Exact Circuit
     Synthesis guide for the full, general interface). Uses the check matrix with the fewest
-    rows for efficiency and returns ``None`` when no circuit exists within the bounds/timeout.
+    rows for efficiency and returns ``None`` when no circuit exists within the bounds/timeout or the
+    circuit fails verification.
     """
     checks, logicals = _get_matrix_with_fewest_checks(code)
     result = synthesize_isometry_exact(
@@ -139,7 +141,7 @@ def gate_optimal_encoding_circuit(
         max_timeout: The maximum time to spend on the synthesis.
 
     Returns:
-        The synthesized encoding circuit and the qubits that are used to encode the logical qubits.
+        The encoding circuit, or None if no circuit with at most ``max_gates`` gates was found within the timeout.
     """
     return _optimal_css_encoding_circuit(code, Objective.GATE_COUNT, min_gates, max_gates, min_timeout, max_timeout)
 
@@ -155,13 +157,13 @@ def depth_optimal_encoding_circuit(
 
     Args:
         code: The CSS code to synthesize the encoding circuit for.
-        min_depth: The minimum number of gates to use in the circuit.
-        max_depth: The maximum number of gates to use in the circuit.
+        min_depth: The minimum depth of the circuit.
+        max_depth: The maximum depth of the circuit.
         min_timeout: The minimum time to spend on the synthesis.
         max_timeout: The maximum time to spend on the synthesis.
 
     Returns:
-        The synthesized encoding circuit and the qubits that are used to encode the logical qubits.
+        The encoding circuit, or None if no circuit with depth at most ``max_depth`` was found within the timeout.
     """
     return _optimal_css_encoding_circuit(code, Objective.DEPTH, min_depth, max_depth, min_timeout, max_timeout)
 
@@ -337,10 +339,19 @@ def synthesize_encoding_circuit(
 
     Returns:
         A CliffordIsometry that implements the encoding circuit for the given stabilizer code.
+
+    Raises:
+        ValueError: If a fixed logical qubit index is not the index of a logical pair of ``code``, if a fixed state is
+            not ``'0'`` or ``'+'``, or if the general (non-CNOT) path gets a code with fewer than ``k`` pairs of
+            logical operators. The general path does not compute missing logical operators.
     """
+    num_logical_pairs = code.x_logicals.num_rows()
     if fixed_logical_qubits:
-        if not all(0 <= q < code.k and z in {"0", "+"} for q, z in fixed_logical_qubits.items()):
-            msg = "Fixed logical qubit indices must be in the range [0, k-1] and states must be '0' or '+'."
+        if not all(0 <= q < num_logical_pairs and z in {"0", "+"} for q, z in fixed_logical_qubits.items()):
+            msg = (
+                f"Fixed logical qubit indices must be in the range [0, {num_logical_pairs - 1}] (the logical pairs "
+                "of the code) and states must be '0' or '+'."
+            )
             raise ValueError(msg)
 
         additional_x_checks = sorted(q for q, z in fixed_logical_qubits.items() if z == "+")
@@ -370,15 +381,27 @@ def synthesize_encoding_circuit(
         "A SynthesisConfig must be provided when use_cnots_if_css is False."
     )
 
+    if num_logical_pairs < code.k:
+        msg = (
+            f"The general encoder synthesis needs all {code.k} pairs of logical operators, but the code lists "
+            f"{num_logical_pairs}."
+        )
+        raise ValueError(msg)
+
+    # A code may list dependent generators, but the general path pairs every generator with a
+    # destabilizer and an initialized qubit, which needs an independent set. `StabilizerCode`
+    # rejects generators whose signs contradict each other, so dropping the dependent ones
+    # keeps the signed stabilizer group.
+    generators = code.generators.independent_rows()
     additional_x_rows = code.x_logicals.tableau.data[additional_x_checks]
     additional_z_rows = code.z_logicals.tableau.data[additional_z_checks]
     gens_mat: npt.NDArray[np.int8] = np.vstack((
-        code.symplectic,
+        generators.tableau.data,
         additional_x_rows,
         additional_z_rows,
     ))
     gens_phase: npt.NDArray[np.int8] = np.hstack((
-        code.generators.phase_exponents,
+        generators.phase_exponents,
         code.x_logicals.phase_exponents[additional_x_checks],
         code.z_logicals.phase_exponents[additional_z_checks],
     ))
@@ -543,9 +566,9 @@ def _remove_redundant_stabilizers(checks: CheckMatrix) -> CheckMatrix:
     rnk = mod2.rank(checks.matrix)
     if rnk == checks.num_rows():
         return checks
-    independent_checks = np.array([checks.matrix[0]])
-    prev_rnk = 1
-    for row in checks.matrix[1:]:
+    independent_checks = np.zeros((0, checks.num_qubits()), dtype=checks.matrix.dtype)
+    prev_rnk = 0
+    for row in checks.matrix:
         stacked = np.vstack((independent_checks, row))
         new_rnk = mod2.rank(stacked)
         if new_rnk > prev_rnk:
@@ -608,4 +631,6 @@ def cnot_encoding_circuit(
     if checks.type == "Z":
         z_qubits, x_qubits = x_qubits, z_qubits
 
-    return CNOTCircuit.from_cnot_list(cnots, z_qubits, x_qubits)
+    # A logical qubit that no CNOT touches is still an input. Without `inputs` it would be
+    # absent from the circuit, which costs the encoder a logical qubit and a qubit of width.
+    return CNOTCircuit.from_cnot_list(cnots, z_qubits, x_qubits, inputs=logical_qubits)

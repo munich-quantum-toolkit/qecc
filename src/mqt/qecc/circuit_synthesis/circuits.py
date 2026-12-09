@@ -19,6 +19,7 @@ from qiskit.transpiler.passes import RemoveResetInZeroState
 from ..codes import CSSCode, StabilizerCode
 from ..codes.core.pauli import Pauli
 from .circuit_utils import compose_circuits, num_two_qubit_gates, two_qubit_gate_depth
+from .definitions import STIM_MEASUREMENTS
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Iterable
@@ -154,8 +155,12 @@ class CliffordIsometry:
         Returns:
             Clifford isometry.
 
+        The circuit must be unitary apart from resets in the Z basis (``R``, ``RZ``) or the X basis (``RX``).
+        Each reset must come before every other instruction on its qubit, because it defines an initialization.
+
         Raises:
-            ValueError: If `n` is smaller than the number of qubits of `circ`.
+            ValueError: If `n` is smaller than the number of qubits of `circ`, if a reset acts on a qubit that an
+                earlier instruction touches, or if the circuit has a reset in the Y basis or a measurement.
         """
         iso = CliffordIsometry()
         if n is None:
@@ -165,18 +170,25 @@ class CliffordIsometry:
             raise ValueError(msg)
         iso._outputs = list(range(n))
         stripped = stim.Circuit()
+        touched: set[int] = set()
 
         for gate in circ:
             assert isinstance(gate, stim.CircuitInstruction)
             name = gate.name
+            if name in STIM_MEASUREMENTS or name in {"RY", "MPP"}:
+                msg = f"A Clifford isometry cannot contain {name}."
+                raise ValueError(msg)
+            qubits = [t.qubit_value for t in gate.targets_copy() if t.qubit_value is not None]
             if name in {"R", "RX", "RZ"}:
-                for grp in gate.target_groups():
-                    q = grp[0].qubit_value
-                    assert q is not None
+                for q in qubits:
+                    if q in touched:
+                        msg = f"Qubit {q} is reset after an earlier instruction. Resets must come first."
+                        raise ValueError(msg)
                     iso._ancillas.add(q)
                     iso._initializations[q] = "X" if name == "RX" else "Z"
             else:
                 stripped.append(gate)
+            touched.update(qubits)
 
         iso._circ = stripped
         iso._inputs = [q for q in iso._outputs if q not in iso._ancillas]
@@ -357,10 +369,12 @@ class CliffordIsometry:
         return num_two_qubit_gates(self.to_stim_circuit())
 
     def depth(self) -> int:
-        """Get the depth of the circuit.
+        """Get the two-qubit gate depth of the circuit.
+
+        Only two-qubit gates take a layer. Single-qubit gates and SWAP gates do not count.
 
         Returns:
-            The depth of the circuit.
+            The number of layers of two-qubit gates in the as-soon-as-possible schedule.
         """
         return two_qubit_gate_depth(self.to_stim_circuit())
 
@@ -479,11 +493,10 @@ class CNOTCircuit(CliffordIsometry):
             CNOTCircuit representation of the input circuit.
         """
         cnot_circuit = cls()
-        if initialized_qubits is None:
-            initialized_qubits = set()
-        else:
-            for qubit in initialized_qubits:
-                cnot_circuit.initialize_qubit(qubit, "Z")
+        # a set, because the qubits are iterated here and looked up later
+        initialized_qubits = set() if initialized_qubits is None else set(initialized_qubits)
+        for qubit in initialized_qubits:
+            cnot_circuit.initialize_qubit(qubit, "Z")
 
         if init_all:
             for qubit in range(circ.num_qubits):
@@ -512,6 +525,10 @@ class CNOTCircuit(CliffordIsometry):
             else:
                 msg = f"Unsupported gate {gate.name} in the circuit."
                 raise ValueError(msg)
+
+        # qubits that no gate of the circuit touches are idle inputs
+        for qubit in range(circ.num_qubits):
+            cnot_circuit._add_input(qubit)
 
         return cnot_circuit
 
@@ -692,10 +709,10 @@ class CNOTCircuit(CliffordIsometry):
         return len(self.cnots)
 
     def depth(self) -> int:
-        """Get the depth of the circuit.
+        """Get the CNOT depth of the circuit.
 
         Returns:
-            The depth of the circuit.
+            The number of layers of CNOTs in the as-soon-as-possible schedule.
         """
         if self.num_qubits() == 0:
             return 0
@@ -789,6 +806,7 @@ def compose_cnot_circuits(
     The circuits are composed only along the qubits that are connected by the `wiring` dict.
     All other qubits are assumed to be unconnected.
     If wire is None, then the circuits are simply vertically stacked.
+    The qubit order of the composed circuit is the same as in `circuit_utils.compose_circuits`.
 
     Args:
         circ1: The first CNOT circuit.
@@ -816,6 +834,12 @@ def compose_cnot_circuits(
 
 def compose(enc1: CliffordIsometry, enc2: CliffordIsometry, wiring: dict[int, int] | None = None) -> CliffordIsometry:
     """Compose two isometries to construct new isometry.
+
+    The composed isometry numbers its qubits in this order: first the qubits of `enc1` that
+    `wiring` does not connect, in ascending order; then the qubits of `enc2` that `wiring` does
+    not connect, in ascending order; then the connected qubits, in the order of `wiring`.
+    The function does not return the qubit mappings. To get them, compose the stim circuits of
+    the isometries with `circuit_utils.compose_circuits`, or use `compose_cnot_circuits` for CNOT circuits.
 
     Args:
         enc1: Left isometry (outputs serve as inputs to enc2)

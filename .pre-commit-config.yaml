@@ -2,11 +2,13 @@
 #
 #     uvx prek run -a
 #
-# To install pre-commit hooks that run every time you commit:
+# To install or update prek and set up hooks that run every time you commit:
 #
-#     uv tool install prek
+#     uv tool install --upgrade prek
 #     prek install
 #
+
+minimum_prek_version: "0.6.0"
 
 ci:
   autoupdate_commit_msg: "⬆️🪝 update pre-commit hooks"
@@ -23,12 +25,14 @@ repos:
         priority: 0
       - id: end-of-file-fixer
         priority: 1
+        stage_fixed: true
       - id: trailing-whitespace
         priority: 2
+        stage_fixed: true
 
   ## Check JSON schemata
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.39.0
+    rev: 0.40.0
     hooks:
       - id: check-codecov
         priority: 0
@@ -39,7 +43,7 @@ repos:
 
   ## Check for security issues in GitHub Actions workflows
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
         priority: 0
@@ -54,14 +58,14 @@ repos:
 
   ## Check pyproject.toml file
   - repo: https://github.com/henryiii/validate-pyproject-schema-store
-    rev: 2026.11.13
+    rev: 2026.11.27
     hooks:
       - id: validate-pyproject
         priority: 0
 
   ## Ensure uv.lock is up to date
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.8
+    rev: 0.13.10
     hooks:
       - id: uv-lock
         priority: 0
@@ -92,7 +96,7 @@ repos:
 
   ## Format BibTeX files with bibtex-tidy
   - repo: https://github.com/FlamingTempura/bibtex-tidy
-    rev: v1.14.0
+    rev: v1.15.1
     hooks:
       - id: bibtex-tidy
         args:
@@ -119,7 +123,7 @@ repos:
 
   ## Format Markdown files with rumdl
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.4
+    rev: v0.3.9
     hooks:
       - id: rumdl
         args: [--fix]
@@ -129,14 +133,14 @@ repos:
 
   ## Format pyproject.toml files with pyproject-fmt
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.30.6
+    rev: v2.31.2
     hooks:
       - id: pyproject-fmt
         priority: 5
 
   ## Format and lint Python files with ruff
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.5
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         require_serial: true
@@ -159,7 +163,7 @@ repos:
 
   ## Check Python types with ty
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v0.0.104
+    rev: v1.1.0
     hooks:
       - id: ty
         args: [--isolated]

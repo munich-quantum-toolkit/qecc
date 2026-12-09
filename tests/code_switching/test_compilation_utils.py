@@ -71,6 +71,27 @@ def test_count_switches_invalid_gate():
         naive_switching(qc)
 
 
+@pytest.mark.parametrize("instruction", ["barrier", "measure_all"])
+def test_count_switches_rejects_non_gate_instructions(instruction: str) -> None:
+    """Test that barriers and measurements raise ValueError, as documented."""
+    qc = QuantumCircuit(1)
+    qc.h(0)
+    getattr(qc, instruction)()
+
+    with pytest.raises(ValueError, match="not supported by any code"):
+        naive_switching(qc)
+
+
+def test_count_switches_returns_list_with_none_for_idle_qubits():
+    """Test that the final code assignment is a list with None for a qubit without gates."""
+    qc = QuantumCircuit(2)
+    qc.t(0)
+
+    _, final_codes = naive_switching(qc)
+
+    assert final_codes == ["B", None]
+
+
 def test_count_switches_ignore_id():
     """Test that ID gates do not trigger initialization or switches."""
     qc = QuantumCircuit(1)

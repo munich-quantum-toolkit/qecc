@@ -28,15 +28,21 @@ from mqt.qecc.circuit_synthesis import (
     heuristic_prep_circuit,
     heuristic_verification_circuit,
     heuristic_verification_stabilizers,
+    naive_verification_circuit,
     state_prep,
 )
-from mqt.qecc.circuit_synthesis.faults import PureFaultSet
+from mqt.qecc.circuit_synthesis.exact import search
+from mqt.qecc.circuit_synthesis.faults import PureFaultSet, stabilizer_equivalent
 from mqt.qecc.circuit_synthesis.synthesis_utils import SearchResult, iterative_search_with_timeout
 from mqt.qecc.codes import RotatedSurfaceCode, SquareOctagonColorCode
 
 from .utils import eq_span, in_span
 
 if TYPE_CHECKING:  # pragma: no cover
+    from collections.abc import Callable
+
+    from qiskit import QuantumCircuit
+
     from mqt.qecc.circuit_synthesis import FaultyStatePrepCircuit
 
 
@@ -108,6 +114,15 @@ def test_heuristic_overcomplete_stabilizers() -> None:
     assert eq_span(np.vstack((code.Hz, code.Lz)), sp_circ.z_checks)
 
 
+def test_heuristic_prep_zero_check(steane_code: CSSCode) -> None:
+    """Check that a zero row in front of the check matrices does not remove the other checks from the circuit."""
+    zero = np.zeros((1, steane_code.n), dtype=np.int8)
+    code = CSSCode(np.vstack((zero, steane_code.Hx)), np.vstack((zero, steane_code.Hz)), distance=3)
+    sp_circ = heuristic_prep_circuit(code)
+    assert eq_span(code.Hx, sp_circ.x_checks)
+    assert eq_span(np.vstack((code.Hz, code.Lz)), sp_circ.z_checks)
+
+
 @pytest.mark.parametrize(
     "code", ["steane_code", "css_4_2_2_code", "css_6_2_2_code", "tetrahedral_code", "surface_code"]
 )
@@ -145,6 +160,27 @@ def test_gate_optimal_prep_consistent(code: str, request: pytest.FixtureRequest)
 
     assert eq_span(code_.Hx, sp_circ.x_checks)
     assert eq_span(np.vstack((code_.Hz, code_.Lz)), sp_circ.z_checks)
+
+
+@pytest.mark.parametrize("synthesize", [gate_optimal_prep_circuit, depth_optimal_prep_circuit])
+def test_optimal_prep_dependent_checks(synthesize: Callable[..., FaultyStatePrepCircuit | None]) -> None:
+    """Check that the exact state preparation keeps every X check of the code when the checks are dependent."""
+    hx = np.array([[1, 1, 0], [0, 1, 1], [1, 0, 1]], dtype=np.int8)
+    code = CSSCode(hx, np.array([[1, 1, 1]], dtype=np.int8), distance=1)
+    with pytest.warns(UserWarning, match="max_errors=0"):
+        sp_circ = synthesize(code, True, 0, 6, max_timeout=30)
+
+    assert sp_circ is not None
+    assert eq_span(code.Hx, sp_circ.circ.get_code().Hx)
+
+
+def test_optimal_prep_rejects_unverified_circuits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that the exact state preparation does not return a circuit that fails verification."""
+    monkeypatch.setattr(search, "verify_css_state", lambda *_args: False)
+    code = CSSCode(np.array([[1, 1, 0], [0, 1, 1]], dtype=np.int8), np.array([[1, 1, 1]], dtype=np.int8))
+
+    assert gate_optimal_prep_circuit(code, True, 0, 6, max_timeout=30) is None
+    assert depth_optimal_prep_circuit(code, True, 0, 6, max_timeout=30) is None
 
 
 @pytest.mark.skipif(
@@ -603,3 +639,114 @@ def test_heuristic_explicit_compatibility(logical_state: str, equivalent_string:
 
 #     assert combined_faults[0] == combined_1
 #     assert combined_faults[1] == combined_2
+
+
+def test_compute_fault_sets_after_empty_level(steane_code: CSSCode) -> None:
+    """A fault set after an empty fault set is empty and keeps the number of qubits."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    # For the logical |0> state, the Z fault sets are empty, so every higher Z fault set is empty too.
+    sp_circ.set_max_errors(3, 3)
+    sp_circ.compute_fault_sets()
+    assert [fs.faults.shape for fs in sp_circ.z_fault_sets] == [(0, 7)] * 3
+
+
+def test_set_max_errors_clears_cached_fault_sets(steane_code: CSSCode) -> None:
+    """After set_max_errors, the fault sets match the new maximum numbers of errors."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    sp_circ.compute_fault_sets()
+    assert len(sp_circ.x_fault_sets) == 1
+
+    sp_circ.set_max_errors(0, 0)
+    sp_circ.compute_fault_sets()
+    assert sp_circ.x_fault_sets == []
+    assert sp_circ.z_fault_sets == []
+    # With no faults to tolerate, no verification measurement is needed.
+    assert [reg.name for reg in heuristic_verification_circuit(sp_circ).qregs] == ["q"]
+
+
+def test_compute_fault_set_recomputes_for_other_reduce_flag(steane_code: CSSCode) -> None:
+    """The cached fault sets are recomputed if `reduce` changes."""
+    sp_circ = heuristic_prep_circuit(steane_code)
+    sp_circ.set_max_errors(2, 2)
+    reduced = [fs.copy() for fs in (sp_circ.compute_fault_set(2, reduce=True), sp_circ.x_fault_sets[0])]
+    sp_circ.compute_fault_set(2, reduce=False)
+    assert sp_circ._fault_sets_reduced == {True: False}  # ruff:ignore[private-member-access]
+    # The coset leaders are not unique, so compare the fault sets up to stabilizer equivalence.
+    assert stabilizer_equivalent(sp_circ.compute_fault_set(2, reduce=True), reduced[0], sp_circ.x_checks)
+    assert stabilizer_equivalent(sp_circ.x_fault_sets[0], reduced[1], sp_circ.x_checks)
+
+
+def test_hook_errors_of_weight_one_measurement_are_empty() -> None:
+    """A measurement of weight 1 has no hook errors."""
+    hooks = state_prep.get_hook_errors([np.array([0, 1, 0, 0], dtype=np.int8)])
+    assert len(hooks) == 0
+    assert hooks.num_qubits == 4
+
+
+@pytest.mark.parametrize("state", ["all_zeros", "0+0", "0x"])
+def test_heuristic_prep_rejects_invalid_state(css_4_2_2_code: CSSCode, state: str) -> None:
+    """The state must be "all_zero", "all_plus" or k characters "0" and "+"."""
+    with pytest.raises(ValueError, match="state must be"):
+        heuristic_prep_circuit(css_4_2_2_code, state=state)
+
+
+def test_prep_circuits_store_code_distances(css_4_2_2_code: CSSCode) -> None:
+    """The state preparation functions store the distances of the code, which the prepared state does not determine."""
+    sp_circ = heuristic_prep_circuit(css_4_2_2_code)
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (2, 2)
+    optimal = gate_optimal_prep_circuit(css_4_2_2_code, max_timeout=5)
+    assert optimal is not None
+    assert (optimal.x_distance, optimal.z_distance) == (2, 2)
+
+
+def _register_size(circ: QuantumCircuit, name: str) -> int:
+    return sum(reg.size for reg in circ.qregs if reg.name == name)
+
+
+def _qubits_used_after_measurement(circ: QuantumCircuit) -> set[int]:
+    """Return the qubits that an operation uses after their measurement, without a reset in between."""
+    measured: set[int] = set()
+    reused: set[int] = set()
+    for instruction in circ.data:
+        qubits = {circ.find_bit(qubit).index for qubit in instruction.qubits}
+        if instruction.operation.name == "reset":
+            measured -= qubits
+            continue
+        reused |= qubits & measured
+        if instruction.operation.name == "measure":
+            measured |= qubits
+    return reused
+
+
+def test_naive_verification_repeats_each_generator_t_times(cc_4_8_8_code: CSSCode) -> None:
+    """For a code with t=2, the naive verification measures every stabilizer generator twice."""
+    sp_circ = heuristic_prep_circuit(cc_4_8_8_code)
+    assert sp_circ.max_x_errors == 2
+    assert sp_circ.max_z_errors == 2
+    state_code = sp_circ.circ.get_code()
+    assert state_code.Hx is not None
+    assert state_code.Hz is not None
+    circ = naive_verification_circuit(sp_circ, flag_first_layer=False)
+    assert _register_size(circ, "z_anc") == 2 * state_code.Hz.shape[0]
+    assert _register_size(circ, "x_anc") == 2 * state_code.Hx.shape[0]
+
+
+@pytest.mark.parametrize("flag_first_layer", [True, False])
+def test_naive_verification_measures_each_ancilla_once(
+    steane_code_sp: FaultyStatePrepCircuit, flag_first_layer: bool
+) -> None:
+    """Every verification ancilla is measured once and not used after its measurement."""
+    circ = naive_verification_circuit(steane_code_sp, flag_first_layer=flag_first_layer)
+    measured = [circ.find_bit(i.qubits[0]).index for i in circ.data if i.operation.name == "measure"]
+    assert len(measured) == len(set(measured))
+    assert not _qubits_used_after_measurement(circ)
+
+
+@pytest.mark.parametrize("verify_x_first", [True, False])
+def test_second_verification_layer_is_flagged(verify_x_first: bool) -> None:
+    """The second verification layer is flagged, whichever layer comes first."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Carbon"))
+    circ = heuristic_verification_circuit(sp_circ, verify_x_first=verify_x_first)
+    flags = [reg for reg in circ.qregs if reg.name not in {"q", "x_anc", "z_anc"}]
+    assert flags
+    assert not _qubits_used_after_measurement(circ)

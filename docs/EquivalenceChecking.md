@@ -85,6 +85,11 @@ other_code = StabilizerCode(generators=["ZXXX","XZII","IIZZ"])
 print(are_local_clifford_equivalent(base_code, other_code))
 ```
 
+The witness has one entry per qubit. Each entry is a product of `H` and `S`
+gates, and the rightmost gate acts first. For example, `"SH"` is the circuit `H`
+followed by `S`. The witness maps the stabilizers of the first code to the
+stabilizers of the second code up to their signs.
+
 #### Local Clifford Equivalence to a CSS Code
 
 The module also supports deciding, whether a given stabilizer code is

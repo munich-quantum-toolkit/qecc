@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+import stim
 
-from mqt.qecc import StabilizerCode, are_local_clifford_equivalent, is_local_clifford_equivalent_to_css
+from mqt.qecc import CSSCode, StabilizerCode, are_local_clifford_equivalent, is_local_clifford_equivalent_to_css
+from mqt.qecc.circuit_synthesis import synthesize_encoding_circuit
 from mqt.qecc.codes import RotatedSurfaceCode
 from mqt.qecc.equivalence_checking import local_clifford_equivalence
 from mqt.qecc.equivalence_checking.invariants import (
-    _preserved_distance,  # ruff: ignore[import-private-name]
     _preserved_k,  # ruff: ignore[import-private-name]
     _preserved_n,  # ruff: ignore[import-private-name]
 )
@@ -220,9 +221,6 @@ def test_stabilizer_group_graph() -> None:
     [
         pytest.param(_preserved_n, StabilizerCode.get_trivial_code(3), StabilizerCode.get_trivial_code(4), id="n"),
         pytest.param(_preserved_k, StabilizerCode.get_trivial_code(3), StabilizerCode(["ZII"]), id="k"),
-        pytest.param(
-            _preserved_distance, StabilizerCode(["ZZ"], distance=1), StabilizerCode(["ZZ"], distance=2), id="d"
-        ),
     ],
 )
 def test_cheap_invariants(
@@ -236,6 +234,26 @@ def test_cheap_invariants(
 
     assert are_local_clifford_equivalent(code1, code2) is None
     assert stages == []
+
+
+def test_stored_distance_is_ignored() -> None:
+    """Test that the stored distance does not decide equivalence.
+
+    A code stores the distance 1 when the caller gives no distance, so the stored value is not a property of the code.
+    """
+    code = StabilizerCode(["XXXX", "ZZZZ"], distance=2)
+    same_code = StabilizerCode(["XXXX", "ZZZZ"])
+
+    assert same_code.distance == 1
+    assert are_local_clifford_equivalent(code, same_code) is not None
+
+
+def test_code_of_encoding_circuit() -> None:
+    """Test that a code is equivalent to the code of its encoding circuit, which stores no distance."""
+    steane = CSSCode.from_code_name("Steane")
+    circuit_code = synthesize_encoding_circuit(steane).get_code()
+
+    assert are_local_clifford_equivalent(steane, circuit_code) is not None
 
 
 def test_trivial_code(stages: list[str]) -> None:
@@ -309,6 +327,34 @@ def test_lse_positive(
     if expected_witness is not None:
         assert witness == expected_witness
     assert stages == ["low-degree", "lse"]
+
+
+@pytest.mark.parametrize(
+    ("code1", "code2"),
+    [
+        pytest.param(StabilizerCode(["Z"]), StabilizerCode(["Y"]), id="z-to-y"),
+        pytest.param(StabilizerCode(["ZX"]), StabilizerCode(["YZ"]), id="two-qubit-product"),
+        pytest.param(StabilizerCode(["XY"]), StabilizerCode(["YZ"]), id="s-and-hsh"),
+        pytest.param(StabilizerCode(["ZIYX", "ZIII"]), StabilizerCode(["IIYZ", "XIYZ"]), id="graph-isomorphism"),
+    ],
+)
+def test_witness_as_circuit_in_documented_order(code1: StabilizerCode, code2: StabilizerCode) -> None:
+    """Test that the witness, applied as a circuit with the rightmost gate of each entry first, maps code1 to code2."""
+    witness = are_local_clifford_equivalent(code1, code2)
+    assert witness is not None
+
+    circuit = stim.Circuit()
+    for qubit, operation in enumerate(witness):
+        for gate in reversed(operation.replace("I", "")):
+            circuit.append(gate, [qubit])
+    tableau = stim.Tableau(code1.n)
+    tableau.append(circuit.to_tableau(), range(circuit.num_qubits))
+
+    n = code1.n
+    generators = [stim.PauliString.from_numpy(xs=row[:n] == 1, zs=row[n:] == 1) for row in code1.symplectic]
+    mapped = [tableau(generator) for generator in generators]
+    transformed = np.array([np.concatenate(pauli.to_numpy()) for pauli in mapped], dtype=np.int8)
+    assert_same_row_space(transformed, code2.symplectic)
 
 
 def test_lse_positive_larger_codes(stages: list[str]) -> None:

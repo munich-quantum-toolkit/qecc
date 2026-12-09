@@ -28,11 +28,6 @@ if TYPE_CHECKING:
     from .data_utils import BpParams
 
 
-def set_seed(value: float) -> None:
-    """The appropriate way to set seeds when numba is used."""
-    np.random.seed(value)  # ruff:ignore[numpy-legacy-random]
-
-
 def alist2numpy(fname: str) -> NDArray[np.int32]:  # current original implementation is buggy
     """Converts an alist file to a numpy array."""
     alist_file: NDArray[np.str_] = np.loadtxt(fname, delimiter=",", dtype=str)
@@ -98,13 +93,22 @@ def generate_err(
     nr_qubits: int,
     channel_probs: tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]],
     residual_err: list[NDArray[np.int32]],
+    rng: np.random.Generator | None = None,
 ) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
     """Computes error vector with X and Z part given channel probabilities and residual error.
 
-    Assumes that residual error has two equally sized parts.
+    Assumes that residual error has two equally sized parts. The function does not change ``residual_err``.
+
+    Args:
+        nr_qubits: Number of qubits.
+        channel_probs: Probabilities of X, Y and Z errors for each qubit.
+        residual_err: X and Z parts of the residual error.
+        rng: Random number generator. If None, a generator with a random seed is used.
     """
-    error_x = residual_err[0]
-    error_z = residual_err[1]
+    if rng is None:
+        rng = np.random.default_rng()
+    error_x = np.copy(residual_err[0])
+    error_z = np.copy(residual_err[1])
     channel_probs_x = channel_probs[0]
     channel_probs_y = channel_probs[1]
     channel_probs_z = channel_probs[2]
@@ -112,7 +116,7 @@ def generate_err(
     residual_err_z = residual_err[1]
 
     for i in range(nr_qubits):
-        rand = np.random.default_rng().random()  # this returns a random float in [0,1)
+        rand = rng.random()  # this returns a random float in [0,1)
         # e.g. if err channel is p = 0.3, then an error will be applied if rand < p
         if rand < channel_probs_z[i]:  # if probability for z error high enough, rand < p, apply
             # if there is a z error on the i-th bit, flip the bit but take residual error into account
@@ -167,12 +171,19 @@ def get_virtual_check_init_vals(noisy_syndr: NDArray[np.float64], sigma: float) 
     return np.array(1 / (np.exp(np.abs(llrs)) + 1))
 
 
-def generate_syndr_err(channel_probs: NDArray[np.float64]) -> NDArray[np.int32]:
-    """Generates a random error vector given the error channel probabilities."""
+def generate_syndr_err(channel_probs: NDArray[np.float64], rng: np.random.Generator | None = None) -> NDArray[np.int32]:
+    """Generates a random error vector given the error channel probabilities.
+
+    Args:
+        channel_probs: Error probability of each bit.
+        rng: Random number generator. If None, a generator with a random seed is used.
+    """
+    if rng is None:
+        rng = np.random.default_rng()
     error: NDArray[np.int32] = np.zeros_like(channel_probs, dtype=np.int32)
 
     for i, p in np.ndenumerate(channel_probs):
-        rand = np.random.default_rng().random()
+        rand = rng.random()
 
         if rand < float(p):
             error[i] = 1
@@ -180,11 +191,20 @@ def generate_syndr_err(channel_probs: NDArray[np.float64]) -> NDArray[np.int32]:
     return error
 
 
-def get_noisy_analog_syndrome(perfect_syndr: NDArray[np.int32], sigma: float) -> NDArray[np.float64]:
+def get_noisy_analog_syndrome(
+    perfect_syndr: NDArray[np.int32], sigma: float, rng: np.random.Generator | None = None
+) -> NDArray[np.float64]:
     """Generate noisy analog syndrome vector given the perfect syndrome and standard deviation sigma (~ noise strength).
 
     Assumes perfect_syndr has entries in {0,1}.
+
+    Args:
+        perfect_syndr: Syndrome without noise.
+        sigma: Standard deviation of the Gaussian noise.
+        rng: Random number generator. If None, a generator with a random seed is used.
     """
+    if rng is None:
+        rng = np.random.default_rng()
     # compute signed syndrome: 1 = check satisfied, -1 = check violated. float needed for Gaussian sampling call
     sgns: NDArray[np.float64] = np.where(
         np.isclose(perfect_syndr, 0.0, atol=0.0),
@@ -193,7 +213,7 @@ def get_noisy_analog_syndrome(perfect_syndr: NDArray[np.int32], sigma: float) ->
     ).astype(np.float64)
 
     # sample from Gaussian with zero mean and sigma std. dev: ~N(0, sigma_sq)
-    return np.array(np.random.default_rng().normal(loc=sgns, scale=sigma, size=perfect_syndr.shape)).astype(np.float64)
+    return np.array(rng.normal(loc=sgns, scale=sigma, size=perfect_syndr.shape)).astype(np.float64)
 
 
 def error_channel_setup(
@@ -255,13 +275,16 @@ def save_results(
     p: float,
     s: float,
     input_vals: dict[str, Any],
-    outfile: str,
+    outfile: str | None,
     code_params: dict[str, int],
     bp_params: BpParams | None,
     err_side: str = "X",
     bp_iterations: int | None = None,
 ) -> dict[str, Any]:
-    """Save results of a simulation run to a json file."""
+    """Compute the error rates of a simulation run and save them to a JSON file.
+
+    If ``outfile`` is None, the function writes no file and only returns the results.
+    """
     ler, ler_eb, wer, wer_eb = calculate_error_rates(success_cnt, nr_runs, code_params)
 
     output: dict[str, Any] = {
@@ -280,7 +303,32 @@ def save_results(
     }
 
     output.update(input_vals)
-    output["bias"] = replace_inf(output["bias"])
-    with Path(outfile).open(mode="w", encoding=locale.getpreferredencoding(False)) as out:
-        json.dump(output, out, ensure_ascii=False, indent=4, default=lambda o: o.__dict__)
+    write_results(output, outfile)
     return output
+
+
+def _to_json(obj: Any) -> Any:  # ruff:ignore[any-type]
+    """Convert the objects in a result dictionary that the json module cannot serialize."""
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    if isinstance(obj, np.generic):
+        return obj.item()
+    return obj.__dict__
+
+
+def write_results(output: dict[str, Any], outfile: str | None) -> None:
+    """Write the result dictionary of a simulation to a JSON file.
+
+    The function writes infinite entries of the error bias as ``"i"``.
+
+    Args:
+        output: Result dictionary.
+        outfile: Path of the JSON file. If None, the function writes no file.
+    """
+    if outfile is None:
+        return
+    serializable = dict(output)
+    if serializable.get("bias") is not None:
+        serializable["bias"] = replace_inf(list(serializable["bias"]))
+    with Path(outfile).open(mode="w", encoding=locale.getpreferredencoding(False)) as out:
+        json.dump(serializable, out, ensure_ascii=False, indent=4, default=_to_json)

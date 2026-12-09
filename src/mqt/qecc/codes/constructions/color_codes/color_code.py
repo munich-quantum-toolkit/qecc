@@ -9,12 +9,14 @@
 
 from __future__ import annotations
 
+import warnings
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ...core.css_code import CSSCode
+from ...core.pauli import Pauli
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -64,9 +66,39 @@ class ColorCode(CSSCode):
         """Compute the logical operators of the code."""
         self.L = self._compute_logical(self.H, self.H)
 
-    def get_syndrome(self, error: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:  # ty: ignore[incompatible-method-override]
-        """Compute the syndrome of the error."""
+    def get_binary_syndrome(self, error: npt.NDArray[np.int_]) -> npt.NDArray[np.int_]:
+        """Compute the syndrome of an X or a Z error given as a binary vector.
+
+        A color code uses the same check matrix ``H`` for the X and the Z checks, so one method serves both error
+        types.
+
+        Args:
+            error: One bit per data qubit. A bit is 1 if the error acts on the qubit.
+
+        Returns:
+            One bit per face. A bit is 1 if the error anticommutes with the check of the face.
+        """
         return self.H @ error % 2
+
+    def get_syndrome(self, error: Pauli | str | npt.NDArray[np.int_]) -> npt.NDArray[np.int8]:
+        """Compute the syndrome of the error, as :meth:`StabilizerCode.get_syndrome` does.
+
+        A binary vector still gives the result of :meth:`get_binary_syndrome`, but this use is deprecated.
+
+        Args:
+            error: The error as a ``Pauli`` or a Pauli string.
+
+        Returns:
+            One bit per stabilizer generator. A bit is 1 if the error anticommutes with the generator.
+        """
+        if isinstance(error, (Pauli, str)):
+            return super().get_syndrome(error)
+        warnings.warn(
+            "Passing a binary vector to ColorCode.get_syndrome is deprecated. Use get_binary_syndrome instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return np.asarray(self.get_binary_syndrome(error), dtype=np.int8)
 
     def check_if_logical_error(self, residual: npt.NDArray[np.int_]) -> bool:
         """Check if the residual is a logical error."""

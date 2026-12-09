@@ -142,6 +142,25 @@ def test_logicals_wrong_length() -> None:
         StabilizerCode(["ZZZZ", "XXXX"], x_logicals=["IXXI"], z_logicals=["ZZ"])
 
 
+def test_positional_logicals_are_deprecated() -> None:
+    """Positional logicals and code size still work in the order Z, X, n, but give a DeprecationWarning."""
+    generators = ["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ"]
+    keyword_code = StabilizerCode(generators, 3, z_logicals=["ZZZZZ"], x_logicals=["XXXXX"], n=5)
+    with pytest.warns(DeprecationWarning, match="Pass them by keyword"):
+        positional_code = StabilizerCode(generators, 3, ["ZZZZZ"], ["XXXXX"], 5)
+    assert positional_code.z_logicals == keyword_code.z_logicals
+    assert positional_code.x_logicals == keyword_code.x_logicals
+    assert positional_code.n == 5
+
+
+def test_positional_logicals_reject_conflicts() -> None:
+    """A value given by position and by keyword, or a sixth positional argument, raises TypeError."""
+    with pytest.raises(TypeError, match="multiple values for argument 'z_logicals'"):
+        StabilizerCode(["XX", "ZZ"], 1, [], z_logicals=[], x_logicals=[])
+    with pytest.raises(TypeError, match="at most 5 positional arguments"):
+        StabilizerCode(["XX", "ZZ"], 1, [], [], 2, 2)
+
+
 def test_commuting_logicals() -> None:
     """Test that an error is raised if the logicals commute."""
     with pytest.raises(InvalidStabilizerCodeError):
@@ -265,6 +284,17 @@ def test_logical_operator_checks_track_phases() -> None:
     assert not code.is_x_logical("-XX")
     assert code.is_z_logical("ZI")
     assert not code.is_z_logical("-ZI")
+
+
+def test_logical_operator_checks_match_stored_basis_elements() -> None:
+    """Test that the logical checks match each stored logical operator up to stabilizers, but not their products."""
+    code = StabilizerCode(["XXXX", "ZZZZ"], z_logicals=["ZZII", "IZZI"], x_logicals=["IXXI", "XXII"])
+
+    assert code.is_z_logical("IIZZ")  # ZZII times the stabilizer ZZZZ
+    assert code.is_x_logical("XIIX")  # IXXI times the stabilizer XXXX
+    assert not code.is_z_logical("ZIZI")  # ZZII times IZZI
+    assert not code.is_x_logical("XIXI")  # IXXI times XXII
+    assert not code.is_logical("ZIZI")
 
 
 def test_logical_mapping() -> None:
@@ -529,3 +559,23 @@ def test_string_representation() -> None:
         "Logical X operators:\n"
         "  XX"
     )
+
+
+def test_boolean_tableau_stabilizer_code() -> None:
+    """A stabilizer code accepts commuting generators given as a boolean tableau."""
+    code = StabilizerCode(PauliTableau(np.array([[1, 1, 0, 0], [0, 0, 1, 1]], dtype=bool)))
+    assert code.n == 2
+    assert code.k == 0
+
+
+@pytest.mark.parametrize(
+    ("z_logicals", "x_logicals", "match"),
+    [
+        (["ZI", "XX"], ["XI", "IZ"], "Logical Z-operators must commute with each other"),
+        (["ZI", "IX"], ["XI", "ZZ"], "Logical X-operators must commute with each other"),
+    ],
+)
+def test_anticommuting_logicals_rejected(z_logicals: list[str], x_logicals: list[str], match: str) -> None:
+    """Logical Z operators must commute with each other, and so must logical X operators."""
+    with pytest.raises(InvalidStabilizerCodeError, match=match):
+        StabilizerCode([], z_logicals=z_logicals, x_logicals=x_logicals, n=2)

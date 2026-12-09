@@ -281,7 +281,8 @@ def measure_flagged(
         z_measurement: Whether to measure the ancilla in the Z basis.
     """
     w = len(stab)
-    if w < 3:
+    if w <= 3:
+        # A single fault spreads to at most one data qubit up to the stabilizer, so no flag is needed.
         measure_stab_unflagged(qc, stab, ancilla, measurement_bit, z_measurement)
         return
 
@@ -314,9 +315,10 @@ def measure_flagged(
         weight_11 = w == 11
         if t == 2:
             measure_two_flagged_11_or_12(qc, stab, ancilla, measurement_bit, z_measurement, weight_11)
+            return
         if t == 3:
             measure_three_flagged_12(qc, stab, ancilla, measurement_bit, z_measurement, weight_11)
-        return
+            return
 
     if t == 2:
         measure_two_flagged_general(qc, stab, ancilla, measurement_bit, z_measurement)

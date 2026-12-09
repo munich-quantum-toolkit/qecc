@@ -25,11 +25,13 @@ from mqt.qecc.circuit_synthesis import (
 )
 from mqt.qecc.circuit_synthesis.circuit_utils import num_two_qubit_gates
 from mqt.qecc.circuit_synthesis.circuits import CliffordIsometry, CNOTCircuit
+from mqt.qecc.circuit_synthesis.cnot import GreedyCNOTGenerator
 from mqt.qecc.circuit_synthesis.encoding import (
     encoder_from_stabilizers_and_logicals,
     resynthesize_stim_circuit,
     synthesize_encoding_circuit,
 )
+from mqt.qecc.circuit_synthesis.exact import search
 from mqt.qecc.circuit_synthesis.synthesis import SynthesisConfig
 from mqt.qecc.codes import (
     CSSCode,
@@ -38,9 +40,10 @@ from mqt.qecc.codes import (
     StabilizerCode,
     construct_quantum_hamming_code,
 )
-from mqt.qecc.codes.core.pauli import Pauli, StabilizerTableau
+from mqt.qecc.codes.core.pauli import CheckMatrix, Pauli, StabilizerTableau
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Literal
 
 
@@ -142,6 +145,143 @@ def test_css_encoding_consistent(
     assert isinstance(encoder, CNOTCircuit)
 
     assert encoder.get_code().is_equivalent(code)
+
+
+@pytest.mark.parametrize(
+    ("hx", "hz"),
+    [
+        ([[1, 0, 0]], [[0, 1, 0]]),
+        ([[1, 1, 0, 0]], [[1, 1, 0, 0]]),
+        ([[1, 1, 1, 1, 0]], [[1, 1, 0, 0, 0], [0, 1, 1, 0, 0]]),
+        ([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0]], [[1, 1, 1, 1, 0]]),
+    ],
+)
+@pytest.mark.parametrize("use_cnots_if_css", [True, False])
+def test_css_encoding_spans_all_qubits(hx: list[list[int]], hz: list[list[int]], use_cnots_if_css: bool) -> None:
+    """Check that `synthesize_encoding_circuit` returns an isometry spanning all `n` qubits.
+
+    A qubit outside the support of every check of a CSS code is still an input of the encoder.
+    The CNOT path used to drop such a qubit, which cost the encoder a logical qubit and a qubit
+    of width (see https://github.com/munich-quantum-toolkit/qecc/issues/893).
+
+    The CNOT path hands `cnot_encoding_circuit` the smaller of the two check matrices. The last
+    two codes are each other's X and Z parts, so they cover both the X and the Z branch.
+    """
+    code = CSSCode(np.array(hx, dtype=np.int8), np.array(hz, dtype=np.int8))
+    encoder = synthesize_encoding_circuit(code, use_cnots_if_css=use_cnots_if_css)
+
+    assert encoder.num_qubits() == code.n
+    assert encoder.num_inputs() == code.k
+
+    circuit_code = encoder.get_code()
+    assert circuit_code.n == code.n
+    assert circuit_code.k == code.k
+    assert circuit_code.is_equivalent(code)
+
+
+@pytest.mark.parametrize(
+    "generators",
+    [
+        ["XXI", "XXI"],
+        ["IIX", "IXI", "IXX"],
+        ["-IIX", "IXI", "-IXX"],
+        ["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ", "ZZXIX"],
+        ["XXXX", "ZZZZ", "YYYY"],
+    ],
+)
+def test_encoding_dependent_generators(generators: list[str]) -> None:
+    """Check that the general path of `synthesize_encoding_circuit` accepts dependent generators.
+
+    A code may list a generator that is a product of the others. The general path pairs every
+    generator with a destabilizer, which does not exist for a dependent generator.
+    """
+    code = StabilizerCode(generators)
+    encoder = synthesize_encoding_circuit(code, use_cnots_if_css=False)
+
+    assert encoder.num_qubits() == code.n
+    assert encoder.num_inputs() == code.k
+    assert encoder.get_code().equal_stabilizer_group(code)
+
+
+@pytest.mark.parametrize("use_cnots_if_css", [True, False])
+def test_css_encoding_dependent_checks(use_cnots_if_css: bool) -> None:
+    """Check that both paths of `synthesize_encoding_circuit` accept a CSS code with dependent checks."""
+    hx = np.array([[1, 1, 0, 0], [0, 0, 1, 1], [1, 1, 1, 1]], dtype=np.int8)
+    hz = np.array([[1, 1, 1, 1], [1, 1, 1, 1]], dtype=np.int8)
+    code = CSSCode(hx, hz)
+    encoder = synthesize_encoding_circuit(code, use_cnots_if_css=use_cnots_if_css)
+
+    assert encoder.num_qubits() == code.n
+    assert encoder.num_inputs() == code.k
+    assert encoder.get_code().is_equivalent(code)
+
+
+def test_css_encoding_zero_check() -> None:
+    """Check that a zero row in front of the check matrices does not remove the other checks from the encoder."""
+    steane = CSSCode.from_code_name("steane")
+    zero = np.zeros((1, steane.n), dtype=np.int8)
+    code = CSSCode(np.vstack((zero, steane.Hx)), np.vstack((zero, steane.Hz)), distance=3)
+    encoder = synthesize_encoding_circuit(code)
+
+    assert encoder.num_inputs() == code.k
+    assert encoder.get_code().equal_stabilizer_group(code)
+
+
+@pytest.mark.parametrize("synthesize", [gate_optimal_encoding_circuit, depth_optimal_encoding_circuit])
+def test_optimal_css_encoding_dependent_checks(synthesize: Callable[..., CNOTCircuit | None]) -> None:
+    """Check that the exact CSS encoders give a circuit for the code when the checks are dependent."""
+    hx = np.array([[1, 1, 0, 0], [0, 0, 1, 1]], dtype=np.int8)
+    hz = np.array([[1, 1, 1, 1], [1, 1, 1, 1]], dtype=np.int8)
+    code = CSSCode(hx, hz)
+    encoder = synthesize(code, 0, 8, max_timeout=30)
+
+    assert encoder is not None
+    assert encoder.num_inputs() == code.k == 1
+    assert encoder.get_code().is_equivalent(code)
+
+
+def test_depth_optimal_encoding_non_css_dependent_generators() -> None:
+    """Check that the exact Clifford encoder gives a circuit for the code when the generators are dependent."""
+    code = StabilizerCode(["ZZI", "ZZI", "IZZ"], x_logicals=["XXX"], z_logicals=["ZII"])
+    encoder = depth_optimal_encoding_circuit_non_css(code, max_depth=4)
+
+    assert isinstance(encoder, CliffordIsometry)
+    assert encoder.get_code().is_equivalent(code)
+
+
+def test_optimal_encoders_reject_unverified_circuits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that the exact encoders do not return a circuit that fails verification."""
+    monkeypatch.setattr(search, "verify_css_isometry", lambda *_args: False)
+    monkeypatch.setattr(search, "verify_clifford_isometry", lambda *_args: False)
+    css_code = CSSCode(np.array([[1, 1, 0], [0, 1, 1]], dtype=np.int8), np.array([[1, 1, 1]], dtype=np.int8))
+    code = StabilizerCode(["ZZI", "IZZ"], x_logicals=["XXX"], z_logicals=["ZII"])
+
+    assert gate_optimal_encoding_circuit(css_code, 0, 8, max_timeout=30) is None
+    assert depth_optimal_encoding_circuit(css_code, 0, 8, max_timeout=30) is None
+    assert "fails verification" in str(depth_optimal_encoding_circuit_non_css(code, max_depth=4))
+
+
+def test_encoding_dependent_generators_fixed_logical() -> None:
+    """Check that fixing a logical qubit works for a code with dependent generators."""
+    code = StabilizerCode(["IIX", "IXI", "IXX"])
+    encoder = synthesize_encoding_circuit(code, use_cnots_if_css=False, fixed_logical_qubits={0: "0"})
+
+    assert encoder.num_qubits() == code.n
+    assert encoder.num_inputs() == code.k - 1
+
+
+def test_encoding_partial_logicals_general_path() -> None:
+    """Check that the general path rejects a code that lists fewer logical pairs than k.
+
+    `StabilizerCode` accepts fewer logical pairs than k. Here k = 2 and the code lists one pair.
+    """
+    code = StabilizerCode(["XXII", "ZZII"], x_logicals=["IIXI"], z_logicals=["IIZI"])
+    assert code.k == 2
+
+    with pytest.raises(ValueError, match="needs all 2 pairs of logical operators"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False)
+    with pytest.raises(ValueError, match="Fixed logical qubit indices"):
+        synthesize_encoding_circuit(code, use_cnots_if_css=False, fixed_logical_qubits={1: "0"})
 
 
 @pytest.mark.parametrize("code_fixture", ["non_css_5_qubit", "non_css_8_qubit"])
@@ -302,7 +442,9 @@ def test_gottesman_encoding_anticommuting(generators: list[str]) -> None:
 def test_depth_optimal_encoding_non_css_consistent(code_fixture: str, request) -> None:  # type: ignore[no-untyped-def]
     """Check that `depth_optimal_encoding_circuit_non_css` returns a valid circuit with the correct stabilizers."""
     code = request.getfixturevalue(code_fixture)
-    result = depth_optimal_encoding_circuit_non_css(code, max_depth=8)
+    # The optimal depth is 5. Starting at depth 5 skips the costly proofs that depths 1 to 4 are unsatisfiable.
+    # `test_depth_optimal_encoding_non_css_edge_cases` covers the unsatisfiable result.
+    result = depth_optimal_encoding_circuit_non_css(code, max_depth=8, min_depth=5)
     assert result != "UNSAT"
     assert not isinstance(result, str)
     encoder = result
@@ -489,17 +631,58 @@ def test_logical_mapping_css() -> None:
             )
 
 
-def test_local_minimum() -> None:
-    """Test that local minimum escape is triggered when no positive-scoring candidates are found.
+# A tableau in a local minimum: no CNOT lowers its weight. The greedy CNOT synthesis reaches it with rollout on the
+# quantum Hamming code with r = 5. Each entry lists the columns of the ones of one row; the first 5 rows are the
+# stabilizers.
+_STUCK_TABLEAU_ROWS = [
+    [22, 24, 25, 27],
+    [17, 19, 25, 26, 29],
+    [18, 22, 26, 28],
+    [30],
+    [16, 21, 22, 29],
+    [5],
+    [3],
+    [1, 15],
+    [7],
+    [4],
+    [10],
+    [6],
+    [11, 12],
+    [2, 8, 13],
+    [9, 11, 14],
+    [13, 14],
+    [0, 8, 17],
+    [0, 1, 14, 16],
+    [16, 17, 18],
+    [1, 2, 19],
+    [20],
+    [17, 19, 21],
+    [0, 19, 23],
+    [10, 12, 24, 28],
+    [10, 13, 14, 23, 25],
+    [9, 12, 13, 15, 27],
+]
 
-    Rollout in the hamming code typically results in local minima due to the relatively low number of stabilizers.
+
+def test_local_minimum() -> None:
+    """The greedy CNOT generator escapes a local minimum, in which no CNOT lowers the weight of the tableau.
+
+    No row operation with a stabilizer gives a CNOT that lowers the weight. The generator then brings the stabilizers
+    to reduced row echelon form, after which a CNOT lowers the weight.
     """
-    code = construct_quantum_hamming_code(5)
-    config = SynthesisConfig(
-        rollout=1, num_rollout_candidates=[10], enable_early_termination=True, optimization_criterion="gates"
-    )
-    enc = synthesize_encoding_circuit(code, config=config)
-    assert enc.get_code().is_equivalent(code)
+    matrix = np.zeros((len(_STUCK_TABLEAU_ROWS), 31), dtype=np.int8)
+    for row, columns in enumerate(_STUCK_TABLEAU_ROWS):
+        matrix[row, columns] = 1
+    tableau = CheckMatrix(matrix, "X")
+    generator = GreedyCNOTGenerator(n_stabs=5)
+    assert not generator.get_candidates(tableau.copy())
+
+    ops = generator.escape_local_minimum(tableau)
+    assert ops
+    weight = int(tableau.matrix.sum())
+    for op in ops:
+        op.apply_check_matrix(tableau, inplace=True)
+    assert int(tableau.matrix.sum()) < weight
 
 
 @pytest.mark.parametrize("use_cnots_if_css", [True, False])

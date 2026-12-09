@@ -7,11 +7,11 @@ progress. The main functionality is provided in the {code}`simulators` module,
 which contains the main classes that can be used to conduct several types of
 simulations:
 
-- {code}`ATD_Simulator`: Analog Tanner graph decoding,
-- {code}`Single-Shot Simulator`: Analog Single-Shot decoding with meta checks.
-- {code}`QSS_Simulator`: Quasi-Single-Shot decoding, and
+- {code}`AtdSimulator`: Analog Tanner graph decoding.
+- {code}`SingleShotSimulator`: Analog single-shot decoding with meta checks.
+- {code}`QssSimulator`: Quasi-single-shot decoding.
 
-Moreover, {code}`memory_experiment` contains methods for analog overlapping
+Moreover, {code}`memory_experiment_v2` contains methods for analog overlapping
 window decoding, in particular the {code}`decode_multiround` method.
 
 ## Results
@@ -40,11 +40,6 @@ distances of the constructed codes using the GAP library QDistRnd
 
 Here we present an overview of the functionality of the utils package.
 
-### Plotting
-
-The {code}`plotting` directory contains the code used to plot the results in the
-paper {cite:labelpar}`berent2023analog`.
-
 ### Data Utils
 
 We have implemented several utility functions as part of this package that might
@@ -57,7 +52,9 @@ This module contains functionality needed throughout different simulation types.
 
 ### Dependencies
 
-The used BP+OSD implementation, as well as our implementation of the
-soft-syndrome minimum-sum decoder are provided in the ldpc2 package a
-preliminary beta version of which is available on github
-{cite:labelpar}`roffe2023ldpc`.
+The simulators use the BP+OSD decoder of the ldpc package
+{cite:labelpar}`roffe2023ldpc`. MQT QECC does not implement the soft-syndrome
+minimum-sum decoder of {cite:labelpar}`berent2023analog`. The simulators decode
+analog syndromes with analog Tanner graph decoding. The
+{code}`SingleShotSimulator` and the {code}`QssSimulator` use it if
+{code}`analog_tg=True`.

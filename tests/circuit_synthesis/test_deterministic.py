@@ -16,8 +16,16 @@ import pytest
 import stim
 
 from mqt.qecc import CSSCode
-from mqt.qecc.circuit_synthesis import CNOTCircuit, DeterministicVerificationHelper, FaultyStatePrepCircuit
-from mqt.qecc.codes import RotatedSurfaceCode
+from mqt.qecc.circuit_synthesis import (
+    CNOTCircuit,
+    DeterministicVerification,
+    DeterministicVerificationHelper,
+    FaultyStatePrepCircuit,
+    heuristic_prep_circuit,
+    state_prep_det,
+)
+from mqt.qecc.circuit_synthesis.faults import PureFaultSet
+from mqt.qecc.codes import RotatedSurfaceCode, SquareOctagonColorCode
 
 from .utils import in_span
 
@@ -33,7 +41,6 @@ except ImportError:
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-    from mqt.qecc.circuit_synthesis import DeterministicVerification
 
 # Simulation parameters
 
@@ -303,3 +310,93 @@ def test_surface_det_simulation(
         )
         simulation_results = simulator.dss_logical_error_rates(err_params, p_max, L, shots_dss)
         assert_scaling(simulation_results)
+
+
+def test_use_optimal_verification_false_does_not_run_the_gate_optimal_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With use_optimal_verification=False, the helper uses only heuristic verification stabilizers."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        msg = "gate-optimal search was used"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(state_prep_det, "all_gate_optimal_verification_stabilizers", fail)
+    helper = DeterministicVerificationHelper(sp_circ, use_optimal_verification=False)
+    layer_1, _ = helper.get_solution(max_timeout=5)
+    assert layer_1.stabs
+
+
+@pytest.mark.parametrize(("max_x_errors", "max_z_errors"), [(3, 1), (1, 3), (3, 3)])
+def test_helper_rejects_codes_with_distance_six_or_more(max_x_errors: int, max_z_errors: int) -> None:
+    """The helper verifies only single faults, so it rejects circuits for codes with distance 6 or more."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+    sp_circ.set_max_errors(max_x_errors, max_z_errors)
+    with pytest.raises(ValueError, match="distance 3 or 4"):
+        DeterministicVerificationHelper(sp_circ)
+
+
+@pytest.mark.parametrize("prep", ["prep_function", "explicit_distances"])
+def test_helper_rejects_distance_five_code(prep: str) -> None:
+    """A distance-5 code also gives max_x_errors = max_z_errors = 2, so the helper checks the stored distance."""
+    code = SquareOctagonColorCode(5)
+    if prep == "prep_function":
+        sp_circ = heuristic_prep_circuit(code)
+    else:
+        sp_circ = FaultyStatePrepCircuit(
+            heuristic_prep_circuit(code).circ, 2, 2, x_distance=code.x_distance, z_distance=code.z_distance
+        )
+    assert (sp_circ.x_distance, sp_circ.z_distance) == (5, 5)
+    with pytest.raises(ValueError, match="distance 3 or 4"):
+        DeterministicVerificationHelper(sp_circ)
+
+
+def test_helper_accepts_distance_four_code() -> None:
+    """The state preparation of a distance-4 code sets max_x_errors and max_z_errors to 2, which the helper accepts."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Carbon"))
+    assert (sp_circ.max_x_errors, sp_circ.max_z_errors) == (2, 2)
+    DeterministicVerificationHelper(sp_circ)
+
+
+def test_get_solution_uses_constructor_mode_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit mode applies to one call. Later calls without a mode use the constructor value again."""
+    sp_circ = heuristic_prep_circuit(CSSCode.from_code_name("Steane"))
+    helper = DeterministicVerificationHelper(sp_circ, use_optimal_verification=False)
+    helper.get_solution(max_timeout=60, use_optimal_verification=True)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        msg = "gate-optimal search was used"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(state_prep_det, "all_gate_optimal_verification_stabilizers", fail)
+    helper.get_solution(max_timeout=5)
+
+
+def test_hook_propagation_solutions_are_recomputed() -> None:
+    """Each computation of hook propagation solutions drops the solutions of an earlier computation."""
+    helper = DeterministicVerificationHelper(heuristic_prep_circuit(CSSCode.from_code_name("Steane")))
+    sentinel = (DeterministicVerification([], {}), DeterministicVerification([], {}))
+    helper._hook_propagation_solutions.append(sentinel)  # ruff:ignore[private-member-access]
+    helper._compute_hook_propagation_solutions(max_timeout=5)  # ruff:ignore[private-member-access]
+    assert sentinel not in helper._hook_propagation_solutions  # ruff:ignore[private-member-access]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        [1, 1, 1, 1, 0, 0, 0],  # stabilizer
+        [1, 1, 1, 0, 0, 0, 0],  # stabilizer times a single-qubit error
+        [0, 0, 0, 0, 0, 0, 1],  # single-qubit error
+    ],
+)
+def test_hook_errors_equivalent_to_weight_at_most_one_are_trivial(error: list[int]) -> None:
+    """A hook error that is a stabilizer times an error of weight at most 1 is trivial."""
+    stabs = np.array([[1, 1, 1, 1, 0, 0, 0], [1, 1, 0, 0, 1, 1, 0], [1, 0, 1, 0, 1, 0, 1]], dtype=np.int8)
+    hook_errors = PureFaultSet.from_fault_array(np.array([error], dtype=np.int8))
+    assert DeterministicVerificationHelper._trivial_hook_errors(hook_errors, stabs)  # ruff:ignore[private-member-access]
+
+
+def test_hook_error_of_weight_two_is_not_trivial() -> None:
+    """A hook error that is not equivalent to an error of weight at most 1 is not trivial."""
+    stabs = np.array([[1, 1, 1, 1, 0, 0, 0], [1, 1, 0, 0, 1, 1, 0], [1, 0, 1, 0, 1, 0, 1]], dtype=np.int8)
+    hook_errors = PureFaultSet.from_fault_array(np.array([[0, 0, 0, 0, 0, 1, 1]], dtype=np.int8))
+    assert not DeterministicVerificationHelper._trivial_hook_errors(hook_errors, stabs)  # ruff:ignore[private-member-access]

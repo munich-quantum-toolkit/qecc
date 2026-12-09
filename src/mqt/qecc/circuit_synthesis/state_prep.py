@@ -96,13 +96,24 @@ def _undetectable_faults(faults: npt.NDArray[np.int8], stabs: npt.NDArray[np.int
 class FaultyStatePrepCircuit:
     """Represents a state preparation circuit for a CSS code."""
 
-    def __init__(self, circ: CNOTCircuit, max_x_errors: int, max_z_errors: int) -> None:
+    def __init__(
+        self,
+        circ: CNOTCircuit,
+        max_x_errors: int,
+        max_z_errors: int,
+        *,
+        x_distance: int | None = None,
+        z_distance: int | None = None,
+    ) -> None:
         """Initialize a state preparation circuit.
 
         Args:
             circ: The state preparation circuit.
             max_x_errors: Maximum number of independent x errors that can happen in the circuit.
             max_z_errors: Maximum number of independent z errors that can happen in the circuit.
+            x_distance: X distance of the code whose state the circuit prepares, if known. The prepared state alone
+                does not determine the code distance.
+            z_distance: Z distance of the code whose state the circuit prepares, if known.
         """
         if not circ.is_state():
             msg = "Input circuit is not a state!"
@@ -113,6 +124,8 @@ class FaultyStatePrepCircuit:
         self.num_qubits = circ.num_qubits()
         self.max_x_errors = max_x_errors
         self.max_z_errors = max_z_errors
+        self.x_distance = x_distance
+        self.z_distance = z_distance
 
         if self.max_x_errors == 0 and self.max_z_errors == 0:  # pragma: no cover
             warnings.warn(
@@ -128,6 +141,18 @@ class FaultyStatePrepCircuit:
         self.z_fault_sets: list[PureFaultSet] = []
         self.x_fault_sets_unreduced: list[PureFaultSet] = []
         self.z_fault_sets_unreduced: list[PureFaultSet] = []
+        # The value of `reduce` that the cached X and Z fault sets were computed with.
+        self._fault_sets_reduced: dict[bool, bool] = {}
+
+    def _clear_fault_sets(self, x_errors: bool) -> None:
+        """Clear the cached X or Z fault sets."""
+        if x_errors:
+            self.x_fault_sets.clear()
+            self.x_fault_sets_unreduced.clear()
+        else:
+            self.z_fault_sets.clear()
+            self.z_fault_sets_unreduced.clear()
+        self._fault_sets_reduced.pop(x_errors, None)
 
     def compute_fault_sets(self, reduce: bool = True) -> None:
         """Compute the fault sets for the state preparation circuit."""
@@ -147,6 +172,10 @@ class FaultyStatePrepCircuit:
         """
         if num_errors == 0:
             return PureFaultSet(self.circ.num_qubits())
+        if self._fault_sets_reduced.get(x_errors, reduce) != reduce:
+            # The cached fault sets were computed with another value of `reduce`.
+            self._clear_fault_sets(x_errors)
+        self._fault_sets_reduced[x_errors] = reduce
         fault_sets = self.x_fault_sets if x_errors else self.z_fault_sets
         fault_sets_unreduced = self.x_fault_sets_unreduced if x_errors else self.z_fault_sets_unreduced
         if len(fault_sets) >= num_errors:
@@ -185,9 +214,11 @@ class FaultyStatePrepCircuit:
         return fs
 
     def set_max_errors(self, max_x_errors: int, max_z_errors: int) -> None:
-        """Set maximum errors. Also resets cached fault sets."""
+        """Set the maximum numbers of X and Z errors and clear the cached fault sets."""
         self.max_x_errors = max_x_errors
         self.max_z_errors = max_z_errors
+        self._clear_fault_sets(x_errors=True)
+        self._clear_fault_sets(x_errors=False)
 
     def combine_faults(
         self, additional_faults: PureFaultSet, x_errors: bool = True, reduce: bool = False
@@ -253,6 +284,9 @@ def heuristic_prep_circuit(
 
     Returns:
         A state preparation circuit for the given code.
+
+    Raises:
+        ValueError: If ``state`` is not "all_zero", "all_plus" or a string of k characters "0" and "+".
     """
     logger.info("Starting heuristic state preparation.")
 
@@ -263,8 +297,11 @@ def heuristic_prep_circuit(
         checks = code.Hz
         type_ = "Z"
     else:
-        assert len(state) == code.k, "Logical state must be a string of length k."
-        assert all(s in {"+", "0"} for s in state), "Logical state must be a string of '+' and '0' characters."
+        if len(state) != code.k or any(s not in {"+", "0"} for s in state):
+            msg = (
+                f'state must be "all_zero", "all_plus" or a string of k={code.k} characters "0" and "+", got {state!r}.'
+            )
+            raise ValueError(msg)
 
         x_indices = [i for i, state in enumerate(state) if state == "+"]
         z_indices = [i for i, state in enumerate(state) if state == "0"]
@@ -289,7 +326,9 @@ def heuristic_prep_circuit(
         config=config,
     )
 
-    return FaultyStatePrepCircuit(circ, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        circ, code.x_distance // 2, code.z_distance // 2, x_distance=code.x_distance, z_distance=code.z_distance
+    )
 
 
 def _optimal_prep_circuit(
@@ -306,7 +345,8 @@ def _optimal_prep_circuit(
     Shared implementation for the gate- and depth-optimal state-prep synthesizers; delegates to
     :func:`~mqt.qecc.circuit_synthesis.exact.synthesize_isometry_exact` (see the Exact Circuit
     Synthesis guide for the full interface) and wraps the result with the fault metadata used by
-    the verification pipeline. Returns ``None`` when no circuit exists within the bounds/timeout.
+    the verification pipeline. Returns ``None`` when no circuit exists within the bounds/timeout or the circuit
+    fails verification.
     """
     checks = CheckMatrix(code.Hx, pauli_type="X") if zero_state else CheckMatrix(code.Hz, pauli_type="Z")
     result = synthesize_isometry_exact(
@@ -322,7 +362,13 @@ def _optimal_prep_circuit(
     if result.status != SynthesisStatus.SUCCESS:
         return None
     assert isinstance(result.circuit, CNOTCircuit)
-    return FaultyStatePrepCircuit(result.circuit, code.x_distance // 2, code.z_distance // 2)
+    return FaultyStatePrepCircuit(
+        result.circuit,
+        code.x_distance // 2,
+        code.z_distance // 2,
+        x_distance=code.x_distance,
+        z_distance=code.z_distance,
+    )
 
 
 def depth_optimal_prep_circuit(
@@ -342,6 +388,9 @@ def depth_optimal_prep_circuit(
         max_depth: maximum depth to reach
         min_timeout: minimum timeout to start with
         max_timeout: maximum timeout to reach
+
+    Returns:
+        The state preparation circuit, or None if no circuit with depth at most ``max_depth`` was found within the timeout.
     """
     return _optimal_prep_circuit(code, zero_state, Objective.DEPTH, min_depth, max_depth, min_timeout, max_timeout)
 
@@ -363,6 +412,9 @@ def gate_optimal_prep_circuit(
         max_gates: maximum number of gates to reach
         min_timeout: minimum timeout to start with
         max_timeout: maximum timeout to reach
+
+    Returns:
+        The state preparation circuit, or None if no circuit with at most ``max_gates`` gates was found within the timeout.
     """
     return _optimal_prep_circuit(code, zero_state, Objective.GATE_COUNT, min_gates, max_gates, min_timeout, max_timeout)
 
@@ -893,10 +945,11 @@ def _measure_ft_z(qc: QuantumCircuit, z_measurements: npt.NDArray[np.int8], t: i
     for i, m in enumerate(z_measurements):
         stab = np.where(m != 0)[0]
         if flags:
+            # measure_flagged also measures the ancilla.
             measure_flagged(qc, stab, z_anc[i], z_c[i], z_measurement=True, t=t)
         else:
             qc.cx(stab, [z_anc[i]] * len(stab))
-    qc.measure(z_anc, z_c)
+            qc.measure(z_anc[i], z_c[i])
 
 
 def _measure_ft_stabs(
@@ -917,7 +970,7 @@ def _measure_ft_stabs(
 
     else:
         _measure_ft_x(measured_circ, x_measurements, flags=flag_first_layer, t=sp_circ.max_x_errors)
-        _measure_ft_z(measured_circ, z_measurements, t=sp_circ.max_z_errors)
+        _measure_ft_z(measured_circ, z_measurements, flags=True, t=sp_circ.max_z_errors)
 
     return measured_circ
 
@@ -1015,15 +1068,25 @@ def all_verification_stabilizers(
 
 
 def naive_verification_circuit(sp_circ: FaultyStatePrepCircuit, flag_first_layer: bool = True) -> QuantumCircuit:
-    """Naive verification circuit for a state preparation circuit."""
+    """Naive verification circuit for a state preparation circuit.
+
+    The circuit measures every Z stabilizer generator of the prepared state ``max_z_errors`` times and every X
+    stabilizer generator ``max_x_errors`` times.
+
+    Args:
+        sp_circ: The state preparation circuit.
+        flag_first_layer: If True, the measurements of the first layer (the Z stabilizers) are flagged. The
+            measurements of the second layer are always flagged.
+
+    Returns:
+        The state preparation circuit followed by the verification measurements.
+    """
     code = sp_circ.circ.get_code()
 
-    z_measurements = code.Hz
-    x_measurements = code.Hx
     return _measure_ft_stabs(
         sp_circ,
-        z_measurements=z_measurements * sp_circ.max_z_errors,
-        x_measurements=x_measurements * sp_circ.max_x_errors,
+        z_measurements=np.tile(code.Hz, (sp_circ.max_z_errors, 1)),
+        x_measurements=np.tile(code.Hx, (sp_circ.max_x_errors, 1)),
         flag_first_layer=flag_first_layer,
     )
 
@@ -1039,5 +1102,5 @@ def get_hook_errors(measurements: list[npt.NDArray[np.int8]]) -> PureFaultSet:
             errors.append(error.copy())
 
     if len(errors) == 0:
-        return PureFaultSet(measurements[0].shape[1])
+        return PureFaultSet(len(measurements[0]))
     return PureFaultSet.from_fault_array(np.array(errors))

@@ -95,7 +95,8 @@ def _store_code_params(hx: csr_matrix, hz: csr_matrix, codename: str) -> None:
     code_k = n - rank(hx) - rank(hz)
     code_dict["n"] = n
     code_dict["k"] = code_k
-    Path(f"/codes/generated_codes/{codename}/code_params.txt").write_text(json.dumps(code_dict), encoding="utf-8")
+    path = create_outpath(codename)
+    Path(path + "code_params.txt").write_text(json.dumps(code_dict), encoding="utf-8")
 
 
 def create_code(
@@ -121,12 +122,15 @@ def create_code(
 
     hz = hz_t.transpose()
     mz = mz_t.transpose()
+    lx: csr_matrix | None = None
+    lz: csr_matrix | None = None
     if compute_logicals:
-        lx, lz = code_constructor._compute_logicals(hx.todense(), hz.todense())  # ruff:ignore[private-member-access]
-        save_code(hx=hx, hz=hz, mz=mz, codename=codename, lx=csr_matrix(lx), lz=csr_matrix(lz))
+        lx_dense, lz_dense = code_constructor._compute_logicals(hx.todense(), hz.todense())  # ruff:ignore[private-member-access]
+        lx, lz = csr_matrix(lx_dense), csr_matrix(lz_dense)
+    save_code(hx=hx, hz=hz, mz=mz, codename=codename, lx=lx, lz=lz)
 
     if compute_distance:
         _compute_distances(hx.todense(), hz.todense(), codename)
 
     else:
-        _store_code_params(hx.todense(), hz.todense(), codename)
+        _store_code_params(hx, hz, codename)

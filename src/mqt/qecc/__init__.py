@@ -13,7 +13,6 @@ See README.md or go to https://github.com/munich-quantum-toolkit/qecc for more i
 
 from __future__ import annotations
 
-from ._version import __version__
 from .analog_information_decoding.simulators.analog_tannergraph_decoding import AnalogTannergraphDecoder, AtdSimulator
 from .analog_information_decoding.simulators.quasi_single_shot_v2 import QssSimulator
 from .codes import CSSCode, StabilizerCode
@@ -29,7 +28,6 @@ __all__ = [
     "CSSCode",
     "QssSimulator",
     "StabilizerCode",
-    "__version__",
     "are_local_clifford_equivalent",
     "are_permutation_equivalent",
     "is_local_clifford_equivalent_to_css",

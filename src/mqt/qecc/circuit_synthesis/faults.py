@@ -106,13 +106,19 @@ class PureFaultSet:
 
         Args:
             circ: The CNOT circuit to generate faults from.
-            kind: The type of faults to generate ('X' or 'Z').
+            kind: The type of faults to generate ('X' or 'Z', in either case).
             reduce: Reduce faults by stabilizers induced by the circuit.
 
         Returns:
             A PureFaultSet containing the faults generated from the circuit.
+
+        Raises:
+            ValueError: If ``kind`` is not 'X' or 'Z'.
         """
-        assert kind.capitalize() in {"X", "Z"}, "Kind must be either 'X' or 'Z'."
+        kind = kind.upper()
+        if kind not in {"X", "Z"}:
+            msg = f"kind must be 'X' or 'Z', got {kind!r}."
+            raise ValueError(msg)
         num_qubits = circ.num_qubits()
         qubit_faults = [[fault] for fault in np.eye(num_qubits, dtype=np.int8)]
 
@@ -206,8 +212,9 @@ class PureFaultSet:
             msg = f"Generators must be a 2D array with {self.num_qubits} columns."
             raise ValueError(msg)
 
-        self.faults = np.array([coset_leader(fault, generators) for fault in self.faults], dtype=np.int8)
-        self.faults = np.unique(self.faults, axis=0)
+        leaders = [coset_leader(fault, generators) for fault in self.faults]
+        # The reshape keeps the shape (0, num_qubits) for an empty fault set.
+        self.faults = np.unique(np.array(leaders, dtype=np.int8).reshape(-1, self.num_qubits), axis=0)
 
     def filter_by_weight_at_least(self, w: int, stabs: npt.NDArray[np.int8]) -> None:
         """Filter faults by weight with respect to a stabilizer group.
@@ -303,9 +310,9 @@ class PureFaultSet:
         Returns:
             True if every fault anticommutes with at least one generator, False otherwise
         """
-        return bool(np.all(np.any(stabs @ self.faults.T % 2, axis=1)))
+        return self.get_undetectable_faults_idx(stabs).size == 0
 
-    def get_undetectable_faults_idx(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.int8]:
+    def get_undetectable_faults_idx(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.intp]:
         """Return indices of faults that are not detectable by the given stabilizers.
 
         Args:
@@ -314,7 +321,7 @@ class PureFaultSet:
         Returns:
             Indices of faults that commute with all generators.
         """
-        return np.where(np.all(stabs @ self.faults.T % 2 == 0, axis=0))[0].astype(np.int8)
+        return np.flatnonzero(np.all(stabs @ self.faults.T % 2 == 0, axis=0))
 
     def get_undetectable_faults(self, stabs: npt.NDArray[np.int8]) -> npt.NDArray[np.int8]:
         """Return faults that are not detectable by the given stabilizers.
@@ -477,6 +484,8 @@ def t_distinct(fs1: PureFaultSet, fs2: PureFaultSet, t: int, stabs: npt.NDArray[
                 coset = symbolic_vector_add(stab_vec, p1)
                 # for all assignments to stab_vars, the coset element must have weight greater i+j
                 s.add(z3.ForAll(stab_vars, z3.PbGe([(v, 1) for v in coset], i + j + 1)))
+            else:
+                s.add(z3.PbGe([(v, 1) for v in p1], i + j + 1))
 
             if s.check() == z3.sat:
                 # if the solver finds a solution, the fault sets are not t-distinct

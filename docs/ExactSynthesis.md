@@ -134,8 +134,8 @@ result = synthesize_isometry_exact(
 )
 
 print(f"Status:         {result.status.value}")
-print(f"Two-qubit depth: {result.depth}")
-print(f"Total gates:    {result.gate_count}")
+print(f"Depth:          {result.depth}")
+print(f"Gate count:     {result.gate_count}")
 print(f"Proven optimal: {result.proven_optimal}")
 print(f"Verified:       {result.verified}")
 ```
@@ -182,8 +182,10 @@ result.circuit.draw("mpl")
 ## Gate Sets
 
 The synthesis engine supports several Clifford gate sets for non-CSS targets.
-CSS synthesis always uses CNOT-only circuits and ignores the `gate_set`
-parameter.
+CSS synthesis always uses the fixed basis of CNOT and identity gates. For a CSS
+target, MQT QECC only checks the `gate_set` against this basis: other gates
+raise a `ValueError`, and leaving a gate out of the set does not exclude it from
+the circuit.
 
 | Factory function                   | Gates                                  | Notes                                |
 | ---------------------------------- | -------------------------------------- | ------------------------------------ |
@@ -218,6 +220,23 @@ The `TargetKind` enum selects the synthesis problem:
 | `CLIFFORD_ISOMETRY` | Full Clifford encoding isometry | `StabilizerTableau` target + `x_logicals` + `z_logicals` |
 | `CLIFFORD_UNITARY`  | Full $n$-qubit Clifford unitary | `StabilizerTableau` target + `x_logicals` + `z_logicals` |
 | `STABILIZER_STATE`  | Stabilizer state (any)          | `StabilizerTableau` target only                          |
+
+The stabilizer generators or checks of the target may be linearly dependent.
+Before the search, MQT QECC reduces them to independent generators of the same
+group, with the signs of a `StabilizerTableau` target taken into account. For a
+`CLIFFORD_ISOMETRY` or `CLIFFORD_UNITARY` target, the number of independent
+stabilizer generators must be $n - k$. For a `STABILIZER_STATE` target, it must
+be $n$. A `CSS_ISOMETRY` target contains only one check type, so its number of
+independent checks can be smaller. The generators of a `StabilizerTableau`
+target must commute with each other. Generators that do not meet these
+requirements, or that generate $-I$, raise a `ValueError`.
+
+The `allow_qubit_permutation` argument lets the solver permute the qubits in the
+terminal constraint. By default, Clifford synthesis allows the permutation for
+all target kinds except `CLIFFORD_UNITARY`. A `CLIFFORD_UNITARY` target with
+`allow_qubit_permutation=True` gives a circuit that implements the target only
+up to a permutation of the input qubits. The result does not report this
+permutation.
 
 ## Search Configuration
 
@@ -290,12 +309,24 @@ relevant metadata:
 | Attribute        | Type                                      | Description                                             |
 | ---------------- | ----------------------------------------- | ------------------------------------------------------- |
 | `status`         | `SynthesisStatus`                         | `SUCCESS`, `UNSAT`, `TIMEOUT`, or `ERROR`               |
-| `circuit`        | `CliffordIsometry \| CNOTCircuit \| None` | Synthesized circuit, or `None` if failed                |
+| `circuit`        | `CliffordIsometry \| CNOTCircuit \| None` | Synthesized circuit, or `None` if none was found        |
 | `gate_count`     | `int \| None`                             | Total non-identity non-Pauli gate count                 |
-| `depth`          | `int \| None`                             | Two-qubit-gate depth                                    |
+| `depth`          | `int \| None`                             | Depth of the gates that `gate_count` counts             |
 | `proven_optimal` | `bool`                                    | `True` when all smaller bounds were proven UNSAT        |
 | `verified`       | `bool`                                    | `True` when the circuit was verified against the target |
 | `message`        | `str`                                     | Human-readable status message                           |
+
+`gate_count` and `depth` describe the returned circuit for both objectives. A
+single-qubit gate and a two-qubit gate each take one layer of the depth.
+
+The `depth()` method of a circuit counts a different depth. For a
+`CliffordIsometry`, `depth()` returns the two-qubit gate depth: only two-qubit
+gates other than SWAP take a layer. This value can be smaller than
+`result.depth` for the same circuit. For a `CNOTCircuit`, `depth()` returns the
+CNOT depth, which is equal to `result.depth`.
+
+With `verify=True` (the default), a circuit that fails verification gives the
+status `ERROR`. The result keeps the circuit for inspection.
 
 ```{code-cell} ipython3
 result = synthesize_isometry_exact(
@@ -375,7 +406,9 @@ print(f"TQ count proven optimal: {tq_proven_optimal}")
 ## Storing and Reloading Circuits
 
 Synthesized circuits can be serialized to Stim circuit strings for storage
-(e.g., in JSONL files or databases) and reloaded later:
+(e.g., in JSONL files or databases) and reloaded later. The reloaded circuit
+reports its two-qubit gate depth, which can be smaller than the depth printed
+above (see [Interpreting `SynthesisResult`](#interpreting-synthesisresult)):
 
 ```{code-cell} ipython3
 from mqt.qecc.circuit_synthesis.circuits import CliffordIsometry, CNOTCircuit
@@ -392,7 +425,7 @@ print(circuit_str)
 stim_circ = stim.Circuit(circuit_str)
 reloaded = CliffordIsometry.from_stim_circuit(stim_circ)
 
-print(f"Reloaded: depth={reloaded.depth()}, TQ gates={reloaded.num_two_qubit_gates()}")
+print(f"Reloaded: two-qubit gate depth={reloaded.depth()}, TQ gates={reloaded.num_two_qubit_gates()}")
 reloaded.draw("mpl")
 ```
 
@@ -407,5 +440,5 @@ CSS circuits (returned as `CNOTCircuit`) use the same interface:
 ```{code-cell} ipython3
 cnot_str = str(result.circuit.to_stim_circuit())
 reloaded_cnot = CNOTCircuit.from_stim_circuit(stim.Circuit(cnot_str))
-print(f"Reloaded CSS circuit: depth={reloaded_cnot.depth()}, CNOTs={reloaded_cnot.num_cnots()}")
+print(f"Reloaded CSS circuit: CNOT depth={reloaded_cnot.depth()}, CNOTs={reloaded_cnot.num_cnots()}")
 ```
