@@ -279,7 +279,7 @@ where to place auxiliary qubits and in what order to route the gates.
 
 ### fine-grained routing
 
-The setup for fine-grained routing is similar to that of the static version.
+The setup for fine-grained routing is the same as that of the coarse-grained version.
 
 ```{code-cell} ipython3
 import mqt.qecc.cococo.utils_routing as utils
@@ -301,14 +301,14 @@ dag, pairs = circuit_construction.create_random_sequential_circuit_dag(
     q,
     num_gates,
 )
+
 terminal_pairs = layouts.translate_layout_circuit(pairs, layout)
 t = 4
 router = utils.BasicRouter(g, data_qubit_locs, factories, valid_path = "cc", t = t, metric = "exact", use_dag = True)
 layers = router.split_layer_terminal_pairs(terminal_pairs)
 
 ```
-
-Paths may overlap within a layer, but within each routing step (first or second), the paths must be pairwise vertex-disjoint. See paper (3) for details. We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
+In the fine-grained routing, paths may overlap within a layer, but within each routing step (first or second), the paths must be pairwise vertex-disjoint. See paper (3) for details. We add the parameter `max_overlap` to restrict the number of paths allowed for each component:
 
 ```{code-cell} ipython3
 max_overlap = 5
@@ -318,7 +318,7 @@ depth_fg = len(router.routes_by_layer)
 print("Len of schedule (fg): ", depth_fg)
 ```
 
-Next, we can combine the fine-grained routing scheme with movable logical qubits.
+Next, we can combine the fine-grained routing scheme with movable logical qubits. To enable fine-grained routing, pass `vdp_type = "fine"`  to `optimize_layers`. The default is `vdp_type = "coarse"` .
 
 
 ```{code-cell} ipython3
