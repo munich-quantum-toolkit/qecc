@@ -5,7 +5,7 @@
 #
 # Licensed under the MIT License
 
-"""fg-bench."""
+"""fg-bench"""
 
 import datetime as dt
 import json
@@ -47,14 +47,10 @@ layout = dict(enumerate(data_qubit_locs))
 assert q == len(data_qubit_locs), "given q does not coincide with your chosen layout"
 
 sigma = 1
-# the analysis below expects exactly one fine-grained schedule per circuit
-assert sigma == 1, "sigma > 1 would store several schedules per circuit"
 n_circ = 10
 
 gates_list = [320, 640, 1280, 2560]
 depths_list = [40, 80, 160, 320]
-# gates_list = [320]
-# depths_list = [40]
 for num_gates, depth in zip(gates_list, depths_list, strict=False):
     assert num_gates == depth * j, "depths list and gates_list does not coincide"
 gates_str = "_".join(map(str, gates_list))
@@ -86,7 +82,7 @@ reduce_steiner = True
 idle_move_type = "later"
 reduce_init_steiner = False
 
-max_overlap = 8
+max_overlap = 8 
 
 terminal_pairs_list = []
 for pairs in pairs_lst[:n_circ]:
@@ -110,6 +106,7 @@ for num_gates in gates_list:
     print("num_gates: ", num_gates)
     results_temp_st = []
     results_temp_opt = []
+    histories_temp_opt = []
     layers_temp = []
     for circ in terminal_pairs_list:
         temp_circuit = circ[:num_gates]  # cut off the gates
@@ -127,6 +124,8 @@ for num_gates in gates_list:
         layers = quilt.split_layer_terminal_pairs(temp_circuit)
         vdp_layers, _ = quilt.find_total_vdp_layers_dyn(layers, data_qubit_locs, {}, layout)
         results_temp_st.append(vdp_layers.copy())
+        print("coarse grained depth: ", len(vdp_layers))
+
 
         # log
         dag = dag_helper.terminal_pairs_into_dag(temp_circuit, layout)
@@ -136,6 +135,8 @@ for num_gates in gates_list:
         layers_temp.append(layers.copy())
 
         # opt
+        schedule_list_opt_temp = []
+        history_temp = []
         for n_j in range(sigma):
             print(f"-----sigma run ={n_j}-----")
             quilt = utils.TeleportationRouter(
@@ -152,28 +153,31 @@ for num_gates in gates_list:
                 quilt.split_layer_terminal_pairs(temp_circuit),
                 None,
                 None,
-                max_overlap=max_overlap,
+                max_overlap = max_overlap,
                 layout=layout,
                 testing=True,
             )
-            fine_routes = {idx: dict(routes) for idx, routes in quilt.routes_by_layer.items()}
+            fine_routes = {
+                idx: dict(routes) for idx, routes in quilt.routes_by_layer.items()
+            }
             print("fine grained depth: ", len(fine_routes))
             results_temp_opt.append(fine_routes)
+
 
     results_list_st.append(results_temp_st)
     results_list_opt.append(results_temp_opt)
     layers_tot.append(layers_temp)
 
     save = [results_list_st, results_list_opt, layers_tot]
-    with pathlib.Path(path).open("wb") as f:
+    with open(path, "wb") as f:
         pickle.dump(save, f)
 end = time.time()
 print("total runtime: ", end - start)
 
 
 # reload
-with pathlib.Path(path).open("rb") as f:
-    saved = pickle.load(f)  # ruff:ignore[suspicious-pickle-usage]
+with open(path, "rb") as f:
+    saved = pickle.load(f)
 [results_list_st, results_list_opt, layers_tot] = saved
 
 
@@ -182,13 +186,13 @@ with pathlib.Path(path).open("rb") as f:
 # compute mean and std of standard approach
 depths_st = [[len(el) for el in sublist] for sublist in results_list_st]
 depths_mean_st = [np.mean(lst) for lst in depths_st]
-depths_std_st = [np.std(lst, ddof=1) for lst in depths_st]
+depths_std_st = [np.std(lst) for lst in depths_st]
 print("depths_mean_st", depths_mean_st)
 
 # logical
 depths_log = [[len(el) for el in sublist] for sublist in layers_tot]
 depths_mean_log = [np.mean(lst) for lst in depths_log]
-depths_std_log = [np.std(lst, ddof=1) for lst in depths_log]
+depths_std_log = [np.std(lst) for lst in depths_log]
 
 print("depths_mean_log", depths_mean_log)
 
@@ -200,7 +204,7 @@ labels = [f"({g},\n {d})" for g, d in zip(gates_list, depths_list, strict=False)
 # the routine is deterministic, so there is one schedule per circuit (no sigma runs)
 depths_opt = [[len(routes) for routes in sublist] for sublist in results_list_opt]
 depths_mean_opt = [np.mean(lst) for lst in depths_opt]
-depths_std_opt = [np.std(lst, ddof=1) for lst in depths_opt]
+depths_std_opt = [np.std(lst) for lst in depths_opt]
 print("depths_mean_opt", depths_mean_opt)
 
 # figsize
@@ -263,9 +267,8 @@ for lst_opt, lst_st, c_list in zip(depths_opt, depths_st, depths_log, strict=Tru
         else:
             temp.append(np.nan)
     print("improvements temp", temp)
-    # nan marks circuits with d_st == c; leave them out instead of turning the mean into nan
     improvements_mean.append(np.nanmean(temp))
-    improvements_std.append(np.nanstd(temp, ddof=1))
+    improvements_std.append(np.nanstd(temp))
 
 plt.figure(figsize=size)
 plt.errorbar(gates_list, improvements_mean, yerr=improvements_std, fmt=".-", capsize=3)
@@ -287,7 +290,7 @@ for lst_opt, lst_st in zip(depths_opt, depths_st, strict=True):
     differences = [el_st - el_opt for el_st, el_opt in zip(lst_st, lst_opt, strict=True)]
     print("abs differences", differences)
     diff_opt_mean.append(np.mean(differences))
-    diff_opt_std.append(np.std(differences, ddof=1))
+    diff_opt_std.append(np.std(differences))
 plt.figure(figsize=size)
 plt.errorbar(gates_list, diff_opt_mean, yerr=diff_opt_std, fmt=".-", capsize=3)
 plt.ylabel(r"$\Delta = d_{st} - d_{opt}$")
