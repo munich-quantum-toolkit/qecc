@@ -173,7 +173,7 @@ print("total runtime: ", end - start)
 
 # reload
 with pathlib.Path(path).open("rb") as f:
-    saved = pickle.load(f)
+    saved = pickle.load(f)  # ruff:ignore[suspicious-pickle-usage]
 [results_list_st, results_list_opt, layers_tot] = saved
 
 

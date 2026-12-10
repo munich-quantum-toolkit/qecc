@@ -13,12 +13,13 @@ mystnb:
 
 # `cococo` color code compilation
 
-This submodule contains routing routines as described in in the papers (1)
-`Lattice Surgery Compilation Beyond the Surface Code`
+This submodule contains routing routines as described in the papers (1)
+_Lattice Surgery Compilation Beyond the Surface Code_
 ([arXiv:2504.10591](https://arxiv.org/pdf/2504.10591)), (2)
-`Exploiting Movable Logical Qubits for Lattice Surgery Compilation`
-([arXiv:2512.04169](https://arxiv.org/pdf/2512.04169)), and (3)
-`Leveraging Flexible Auxiliary Qubit Placement for Lattice Surgery Compilation on Color Codes`.
+_Exploiting Movable Logical Qubits for Lattice Surgery Compilation_
+([arXiv:2512.04169](https://arxiv.org/pdf/2512.04169)), and (3) _Leveraging
+Flexible Auxiliary Qubit Placement for Lattice Surgery Compilation on Color
+Codes_.
 
 The elementary routing routines for CNOT + T compilation in (1) assume a
 hexagonal routing graph and accessible Z and X operators along each boundary of
@@ -275,7 +276,7 @@ A larger example, with larger absolute improvement, can be found in
 version finds the routing paths. The fine-grained version also determines where
 to place auxiliary qubits and in what order to route the gates.
 
-## Selected Examples
+## Selected Examples for (3)
 
 ### fine-grained routing
 
@@ -371,5 +372,6 @@ fine-grained scheme.
 print("Reduction Delta: ", depth_fg - len(schedule))
 ```
 
-A larger example, with larger absolute improvement, can be found
-[here](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/fine_grained_examples.ipynb).
+The
+[fine-grained routing example notebook](https://github.com/munich-quantum-toolkit/qecc/tree/main/scripts/cococo/fine_grained_examples.ipynb)
+shows a larger example with a larger absolute improvement.
