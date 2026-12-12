@@ -65,7 +65,7 @@ repos:
 
   ## Ensure uv.lock is up to date
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.10
+    rev: 0.13.13
     hooks:
       - id: uv-lock
         priority: 0
@@ -115,7 +115,7 @@ repos:
 
   ## Format configuration files with prettier
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.10.1
+    rev: v3.10.2
     hooks:
       - id: prettier
         types_or: [yaml, html, css, scss, javascript, json, json5]
@@ -123,7 +123,7 @@ repos:
 
   ## Format Markdown files with rumdl
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.9
+    rev: v0.3.10
     hooks:
       - id: rumdl
         args: [--fix]
@@ -133,7 +133,7 @@ repos:
 
   ## Format pyproject.toml files with pyproject-fmt
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.31.2
+    rev: v2.31.4
     hooks:
       - id: pyproject-fmt
         priority: 5
