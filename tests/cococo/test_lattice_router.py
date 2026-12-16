@@ -10,17 +10,22 @@
 from __future__ import annotations
 
 import pickle  # ruff:ignore[suspicious-pickle-import]
+import random
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
 import mqt.qecc.cococo.utils_routing as utils
 from mqt.qecc.cococo import circuit_construction, layouts
+from mqt.qecc.cococo import internal_testing as tst
+from mqt.qecc.cococo.types import RouteInfo
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from mqt.qecc.cococo.types import Layout, pos
+    import networkx as nx
+
+    from mqt.qecc.cococo.types import Gate, Layout, pos
 
 
 def test_basicrouter():
@@ -313,3 +318,120 @@ def test_count_crossings():
 
     crossings_lst = router.count_crossings_per_layer(layers_3, t_crossings=True)
     assert sum(crossings_lst) == 4, "count_crossings_per_layer is wrong."
+
+
+# ------------------ fine-grained routing ------------------
+
+
+def _line(start: pos, end: pos) -> list[pos]:
+    """Return the straight horizontal or vertical path from `start` to `end`, both included."""
+    (x0, y0), (x1, y1) = start, end
+    if y0 == y1:
+        step = 1 if x1 >= x0 else -1
+        return [(x, y0) for x in range(x0, x1 + step, step)]
+    step = 1 if y1 >= y0 else -1
+    return [(x0, y) for y in range(y0, y1 + step, step)]
+
+
+def test_check_phase_disjoint_fg():
+    """The two-phase check fails if two routes use one node in the same phase."""
+    path_a = _line((0, 2), (4, 2))
+    path_b = _line((2, 0), (2, 4))
+    route_a = RouteInfo(gate=(path_a[0], path_a[-1]), path=tuple(path_a), ancilla_idx=3, first_part="control")
+    route_b = RouteInfo(gate=(path_b[0], path_b[-1]), path=tuple(path_b), ancilla_idx=3, first_part="control")
+    with pytest.raises(ValueError, match="duplicated"):
+        tst.check_phase_disjoint_fg({0: {route_a.gate: route_a, route_b.gate: route_b}})
+    route_b.first_part = "target"
+    assert tst.check_phase_disjoint_fg({0: {route_a.gate: route_a, route_b.gate: route_b}})
+
+
+def _cnot_instance(num_gates_factor: float) -> tuple[nx.Graph, list[pos], dict[int, pos], list[Gate]]:
+    """Return graph, data qubit positions, layout, and a CNOT circuit on a small triple layout."""
+    g, data_qubit_locs, _factory_ring = layouts.gen_layout_scalable("triple", 2, 2, [], False)
+    layout = dict(enumerate(data_qubit_locs))
+    q = len(data_qubit_locs)
+    pairs = circuit_construction.generate_random_circuit(q, int(q * num_gates_factor), tgate=False)
+    terminal_pairs = layouts.translate_layout_circuit(pairs, cast("Layout", layout))
+    return g, data_qubit_locs, layout, list(terminal_pairs)
+
+
+def _assert_valid_fine_layer(routes: dict[Gate, RouteInfo]) -> None:
+    """Check that every T-junction window contains the ancilla, stays inside the path, and is used by no other path."""
+    for gate, route_info in routes.items():
+        assert route_info.junction_lo is not None
+        assert route_info.junction_hi is not None
+        assert 1 <= route_info.junction_lo <= route_info.ancilla_idx <= route_info.junction_hi
+        assert route_info.junction_hi <= len(route_info.path) - 2
+        other_nodes = {node for other, ri in routes.items() if other != gate for node in ri.path}
+        assert route_info.ancilla not in other_nodes
+        assert not other_nodes & set(route_info.path[route_info.junction_lo : route_info.junction_hi + 1])
+
+
+def test_fine_grained_routing():
+    """Fine-grained routing routes every CNOT in a valid order with two-phase disjoint layers."""
+    random.seed(7)  # BasicRouter picks ancilla positions with the global random module
+    g, data_qubit_locs, layout, terminal_pairs = _cnot_instance(3)
+    router = utils.BasicRouter(g, data_qubit_locs, [], valid_path="cc", t=4, metric="exact", use_dag=True)
+    layers = router.split_layer_terminal_pairs(terminal_pairs)
+
+    fg_layers, _ = router.find_total_fine_grained_vdp_dyn(
+        layers, data_qubit_locs, router.factory_times, max_overlap=5, layout=layout, testing=True
+    )
+
+    assert fg_layers is not None
+    assert sum(len(layer) for layer in fg_layers) == len(terminal_pairs)
+    assert tst.check_order_dyn_gates_st(terminal_pairs, fg_layers, layout=layout)
+    # the circuit is dense enough that some layer needs two-phase routing
+    assert any(
+        ri.ancilla_idx != router.default_ancilla_idx(list(ri.path)) or ri.first_part == "target"
+        for layer in router.routes_by_layer.values()
+        for ri in layer.values()
+    )
+    for routes in router.routes_by_layer.values():
+        _assert_valid_fine_layer(routes)
+
+
+def test_fine_grained_plus_movable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Optimization with fine-grained routing keeps every gate and places each T-junction in the ancilla region."""
+    monkeypatch.chdir(tmp_path)  # optimize_layers writes the schedule to the working directory
+    g, data_qubit_locs, layout, terminal_pairs = _cnot_instance(2.4)
+    router = utils.TeleportationRouter(
+        g, data_qubit_locs, [], valid_path="cc", t=4, metric="exact", use_dag=True, seed=7
+    )
+
+    # stimtest=True checks gate count, gate order, paths over data qubits, and shared-phase nodes
+    schedule, _improvement_history = router.optimize_layers(
+        terminal_pairs,
+        layout,
+        max_iters=2,
+        T_start=100.0,
+        T_end=0.1,
+        alpha=0.95,
+        radius=10,
+        k_lookahead=5,
+        steiner_init_type="full_random",
+        jump_harvesting=True,
+        reduce_steiner=True,
+        idle_move_type="later",
+        reduce_init_steiner=False,
+        vdp_type="fine",
+        max_overlap=5,
+        stimtest=True,
+    )
+
+    num_trees = 0
+    for entry in schedule:
+        if entry["steiner"] is None:
+            continue
+        for key_tree, (_path, branch) in entry["steiner"].items():
+            control, target, _terminal = key_tree
+            route_info = entry["fine_routes"][control, target]
+            assert route_info.junction_lo is not None
+            assert route_info.junction_hi is not None
+            # Every Steiner branch starts inside its CNOT's T-junction window
+            assert branch[0] in route_info.path[route_info.junction_lo : route_info.junction_hi + 1]
+            # the part routed second moves onto the new terminal
+            expected_move = "target" if route_info.first_part == "control" else "control"
+            assert entry["move_type"][key_tree] == expected_move
+            num_trees += 1
+    assert num_trees > 0  # at least one Steiner tree was checked

@@ -13,7 +13,8 @@ import pickle  # ruff:ignore[suspicious-pickle-import]
 from pathlib import Path
 
 import evaluation as ev
-from cococo import layouts
+
+from mqt.qecc.cococo import layouts
 
 path = "./test_results"  # add you desired path here
 
