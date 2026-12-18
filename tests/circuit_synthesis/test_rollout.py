@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from mqt.qecc.circuit_synthesis.cnot import GreedyCNOTGenerator
 from mqt.qecc.circuit_synthesis.elimination import EliminationStrategy, ParallelFilter
 from mqt.qecc.circuit_synthesis.operations import CNOT
@@ -44,3 +46,13 @@ def test_last_rollout_layer_generator_skips_qubits_of_the_prefix() -> None:
     assert all(f.should_include(CNOT(2, 3)) for f in child_generator.filters)
     # The filters of the base strategy keep their state.
     assert filters[0].should_include(CNOT(0, 2))
+
+
+def test_empty_list_of_rollout_candidates_is_rejected() -> None:
+    """An empty list of rollout candidates raises a ValueError."""
+    base_strategy = EliminationStrategy(
+        termination_criterion=lambda _tableau: True,
+        candidate_generator=GreedyCNOTGenerator(2),
+    )
+    with pytest.raises(ValueError, match="must not be an empty list"):
+        RolloutCandidateGenerator(base_strategy, 2, [], _num_operations)

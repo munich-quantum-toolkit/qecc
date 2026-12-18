@@ -42,9 +42,15 @@ def _normalize_rollout_candidates(num_candidates: int | list[int], rollout: int)
 
     Returns:
         A list of length rollout where each element is the number of candidates to consider at that layer.
+
+    Raises:
+        ValueError: If ``num_candidates`` is an empty list and ``rollout`` is positive.
     """
     if isinstance(num_candidates, int):
         return [num_candidates] * rollout
+    if not num_candidates and rollout > 0:
+        msg = "num_rollout_candidates must not be an empty list."
+        raise ValueError(msg)
     if len(num_candidates) < rollout:
         return list(num_candidates) + [num_candidates[-1]] * (rollout - len(num_candidates))
     return list(num_candidates[:rollout])
