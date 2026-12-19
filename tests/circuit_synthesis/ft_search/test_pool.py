@@ -102,7 +102,7 @@ def test_time_limit_raises_job_timeout_past_except_exception() -> None:
     def sleep_past_the_limit() -> None:
         try:
             time.sleep(5)
-        except Exception:  # ruff: ignore[blind-except]
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception]
             pytest.fail("JobTimeout caught as Exception")
 
     with pytest.raises(JobTimeout), job_time_limit(0.2):

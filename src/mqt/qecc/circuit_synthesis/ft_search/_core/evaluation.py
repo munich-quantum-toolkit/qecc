@@ -65,7 +65,7 @@ def ft_cached(circ: Circuit, state: CSSState, t: int) -> bool:
         return False
     try:
         check_noiseless(circ, state)
-    except Exception:  # ruff: ignore[blind-except]
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
         return False
     ok = check_ft(circ, state, t, first_fail=True).ok
     if ok:
@@ -87,7 +87,7 @@ def check_cached(circ: Circuit, state: CSSState, t: int) -> tuple:
             check_noiseless(circ, state)
         except MemoryError:  # not a verdict on the circuit: a later check may succeed
             raise
-        except Exception as e:  # ruff: ignore[blind-except]
+        except Exception as e:  # ruff: ignore[catch-exception-or-base-exception]
             hit = ("error", f"{type(e).__name__}: {str(e)[:300]}")
         else:
             rep = check_ft(circ, state, t)

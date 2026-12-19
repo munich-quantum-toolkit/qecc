@@ -423,7 +423,7 @@ class MinimalCodeSwitchingCompiler:
         num_switches, switch_positions = self._extract_switch_locations(S, T)
         return num_switches, switch_positions, S, T
 
-    def _extract_switch_locations(self, S: set[str], T: set[str]) -> tuple[int, list[tuple[int, int]]]:  # ruff:ignore[invalid-argument-name]
+    def _extract_switch_locations(self, S: set[str], T: set[str]) -> tuple[int, list[tuple[int, int]]]:  # ruff:ignore[non-lowercase-parameter-name]
         """Return a list of (qubit, depth) pairs where switches should be inserted.
 
         Parameters:

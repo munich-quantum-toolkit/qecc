@@ -112,11 +112,11 @@ class GuideSolver:
     ctx_deps = ()
     name = "guide"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with one block ancilla replaced by a guided prep."""
         node = design.node(path)

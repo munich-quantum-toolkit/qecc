@@ -102,15 +102,15 @@ class SinterDecoderMaxSat(Decoder):  # type: ignore[misc]
         """Return sinter compiled decoder initialized with the given DEM."""
         return SinterCompiledDecoderMaxSat(MaxSatStim(model=dem), d=self.d, p=self.p)
 
-    def decode_via_files(  # ruff:ignore[no-self-use]
+    def decode_via_files(  # ruff:ignore[unused-self]
         self,
-        num_shots: int,  # ruff:ignore[unused-method-argument]
-        num_dets: int,  # ruff:ignore[unused-method-argument]
-        num_obs: int,  # ruff:ignore[unused-method-argument]
+        num_shots: int,  # ruff:ignore[unused-method-parameter]
+        num_dets: int,  # ruff:ignore[unused-method-parameter]
+        num_obs: int,  # ruff:ignore[unused-method-parameter]
         dem_path: pathlib.Path,
         dets_b8_in_path: pathlib.Path,
         obs_predictions_b8_out_path: pathlib.Path,
-        tmp_dir: pathlib.Path,  # ruff:ignore[unused-method-argument]
+        tmp_dir: pathlib.Path,  # ruff:ignore[unused-method-parameter]
     ) -> None:
         """Performs decoding by reading problems from, and writing solutions to, file paths.
 

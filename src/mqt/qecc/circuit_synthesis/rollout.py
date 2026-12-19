@@ -387,7 +387,7 @@ class AdditiveCachePolicy:
     def key(
         tableau: BinaryMatrix,
         rollout: int,
-        current_sequence: EliminationSequence,  # ruff:ignore[unused-static-method-argument]
+        current_sequence: EliminationSequence,  # ruff:ignore[unused-static-method-parameter]
     ) -> Hashable:
         """Return a cache key independent of the current sequence.
 

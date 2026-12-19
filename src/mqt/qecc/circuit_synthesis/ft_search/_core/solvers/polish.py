@@ -54,11 +54,11 @@ class SharedFlagSolver:
     ctx_deps = ()
     name = "sharedflag"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with shared flags."""
         node = design.node(path)
@@ -119,11 +119,11 @@ class PruneSolver:
     ctx_deps = ()
     name = "prune"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the design with the redundant elements removed."""
 
@@ -180,7 +180,7 @@ class TakeoverSolver:
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with flag takeovers applied."""
         node = design.node(path)
@@ -285,7 +285,7 @@ class PolishSolver:
                         return best
                     try:
                         s_ = schedule(c, seed=k, noise=0.0 if k == 0 else 0.9, keep_prep_order=keep)
-                    except Exception:  # ruff: ignore[blind-except, try-except-continue]  (skip a failed schedule)
+                    except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (skip a failed schedule)
                         continue
                     if metrics(s_)["depth"] < bd and ok(s_):
                         best, bd = s_, metrics(s_)["depth"]

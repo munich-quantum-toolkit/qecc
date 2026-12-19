@@ -48,7 +48,7 @@ def _attach_parts(design: Design, ctx: Context, lam: float, keep_blocks: bool = 
     for _ in range(8):
         try:
             ev = evaluate_cached(d)
-        except Exception:  # ruff: ignore[blind-except]
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception]
             break
         if ev.ok:
             break
@@ -140,7 +140,7 @@ def _ok(d: Design, *, fast: bool = False) -> bool:
     """Whether ``d`` is FT; ``fast``: the fast check first, the full evaluation (it records parts) only for FT ones."""
     try:
         return (not fast or ft_cached(d.circuit(), d.root.target, d.t)) and evaluate_cached(d).ok
-    except Exception:  # ruff: ignore[blind-except]
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
         return False
 
 
@@ -201,7 +201,7 @@ def _greedy_fix(design: Design, ctx: Context, rounds: int = 6) -> Design | None:
     for _ in range(rounds):
         try:
             ev = evaluate_cached(d)
-        except Exception:  # ruff: ignore[blind-except]
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception]
             return None
         if ev.ok:
             return d
@@ -209,7 +209,7 @@ def _greedy_fix(design: Design, ctx: Context, rounds: int = 6) -> Design | None:
         for path in sorted(ev.open_scopes, key=len, reverse=True):
             try:
                 props = proposals(greedy, d, path, ctx)
-            except Exception:  # ruff: ignore[blind-except, try-except-continue]  (a failing scope is skipped)
+            except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (a failing scope is skipped)
                 continue
             if props:
                 d = props[0][1]
@@ -241,7 +241,7 @@ def block_repairs(
     """
     try:
         ev = evaluate_cached(design)
-    except Exception:  # ruff: ignore[blind-except]
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
         return []
     if ev.ok:
         return []
@@ -265,7 +265,7 @@ def block_repairs(
             if not got:  # its ancilla needs no protection: the single block is the chain
                 try:
                     got = [(weighted_failures(evaluate_cached(d1).raw, design.t), True, "", d1)]
-                except Exception:  # ruff: ignore[blind-except]
+                except Exception:  # ruff: ignore[catch-exception-or-base-exception]
                     got = []
             chains += [(wf, plain, f"{lab}|{lx}" if lx else lab, d) for wf, plain, lx, d in got]
     out: dict[str, tuple[str, Design, list[float]]] = {}
@@ -288,7 +288,7 @@ def ancilla_seeds(design: Design, ctx: Context) -> list[tuple[str, Design]]:
     for kind in ("Z", "X"):
         try:
             props = proposals(BlockSolver(kind, "weight"), design, (), ctx)
-        except Exception:  # ruff: ignore[blind-except, try-except-continue]  (no cover of this type: nothing to seed)
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (no cover of this type: nothing to seed)
             continue
         for lab, d1 in _kept(props, ctx):
             _, ch = d1.root.blocks[-1]
@@ -327,7 +327,7 @@ def _nested_chains(
         node = x.node(scope)
         try:
             return weighted_failures(check_cached(compile_node(node), node.target, design.t)[2], design.t)
-        except Exception:  # ruff: ignore[blind-except]
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception]
             return float("inf")
 
     chains, seen = [], set()
@@ -345,7 +345,7 @@ def _nested_chains(
         seen.add(d.key())
         try:
             chains.append((weighted_failures(evaluate_cached(d).raw, design.t), True, "+".join(labs), d))
-        except Exception:  # ruff: ignore[blind-except, try-except-continue]  (a chain that fails to compile is dropped)
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (a chain that fails to compile is dropped)
             continue
     return chains
 
@@ -374,13 +374,13 @@ def _pair_chains(design: Design, path: tuple[int, ...], i: int, ctx: Context) ->
                 nn = copy.deepcopy(node)
                 nn.blocks[j] = (spec, make_node(ch.name, c, full, target, origin="guided"))
                 variants.append((f"{lab}+guided{g}", d1.with_node(path, nn, f"guided{g}"), False))
-        except Exception:  # ruff: ignore[blind-except, try-except-pass]  (no guided prep: the plain one stays)
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-pass]  (no guided prep: the plain one stays)
             pass
         for lv, dv, plain in variants:
             for l2, d2 in proposals(BlockSolver(other(dv, path, j), "weight"), dv, (*path, j), ctx):
                 try:
                     wf = weighted_failures(evaluate_cached(d2).raw, design.t)
-                except Exception:  # ruff: ignore[blind-except, try-except-continue]  (a chain that fails is dropped)
+                except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (a chain that fails is dropped)
                     continue
                 chains.append((wf, plain, f"{lv}|{l2}", d2))
     return chains
@@ -461,7 +461,7 @@ def complete(
             seen.add(k)
             try:
                 ok = evaluate_cached(x).ok
-            except Exception:  # ruff: ignore[blind-except]
+            except Exception:  # ruff: ignore[catch-exception-or-base-exception]
                 ok = False
             if ok:
                 (opaque if x.root.opaque else structured).append((lab, x, s))
