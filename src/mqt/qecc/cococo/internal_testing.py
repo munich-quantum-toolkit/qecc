@@ -79,7 +79,7 @@ def check_order_dyn_gates_st(
     flattened_pairs = [
         p
         for elem in terminal_pairs
-        for p in (elem if isinstance(elem[0], int) else elem)  # ruff:ignore[useless-if-else]
+        for p in (elem if isinstance(elem[0], int) else elem)  # ruff:ignore[if-expr-with-identical-branches]
     ]
     data_qubit_locs: list[pos] = list(set(cast("list[pos]", flattened_pairs)))
     n_qubits = len(data_qubit_locs)
@@ -148,7 +148,7 @@ def check_order_dyn_gates(terminal_pairs: Sequence[pos | tuple[pos, pos]], sched
     flattened_pairs = [
         p
         for elem in terminal_pairs
-        for p in (elem if isinstance(elem[0], int) else elem)  # ruff:ignore[useless-if-else]
+        for p in (elem if isinstance(elem[0], int) else elem)  # ruff:ignore[if-expr-with-identical-branches]
     ]
     data_qubit_locs = list(set(flattened_pairs))
     n_qubits = len(data_qubit_locs)

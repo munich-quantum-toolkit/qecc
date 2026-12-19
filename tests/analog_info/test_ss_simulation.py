@@ -233,7 +233,7 @@ def _fixed_errors(monkeypatch: pytest.MonkeyPatch, x_err: NDArray[np.int32], z_e
     monkeypatch.setattr(
         simulation,
         "generate_err",
-        lambda nr_qubits, channel_probs, residual_err, rng: (x_err.copy(), z_err.copy()),  # ruff: ignore[unused-lambda-argument]
+        lambda nr_qubits, channel_probs, residual_err, rng: (x_err.copy(), z_err.copy()),  # ruff: ignore[unused-lambda-parameter]
     )
 
 

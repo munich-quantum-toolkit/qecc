@@ -164,15 +164,15 @@ class PlaceSolver:
     ctx_deps = ()
     name = "place"
 
-    def cache_extra(self, design: Design, path: tuple) -> tuple:  # ruff: ignore[no-self-use]  (solver interface)
+    def cache_extra(self, design: Design, path: tuple) -> tuple:  # ruff: ignore[unused-self]  (solver interface)
         """Extra memo key: the whole design of a nested scope, since ``place`` ranks positions by the full circuit."""
         return (design.root,) if path else ()
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple,
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield each bare check at its best other positions."""
         nd = design.node(path)
@@ -215,7 +215,7 @@ def run(
             more = (
                 split(design, path, props) if isinstance(sv, CrigerSolver) and sv.mode in {"step", "complete"} else []
             )
-        except Exception as e:  # ruff: ignore[blind-except]  (one failing scope must not stop the others)
+        except Exception as e:  # ruff: ignore[catch-exception-or-base-exception]  (one failing scope must not stop the others)
             errors.append(f"{sv.name}@{path}: {type(e).__name__}: {str(e)[:200]}")
             continue
         for dst, items in ((bundles, props), (subsets, more)):

@@ -149,7 +149,7 @@ class SquareOctagonColorCode(ColorCode):
                 self.H[idx, qb] = 1
 
         for idx, (x, y) in enumerate(self.octagon_ancilla_qubits):
-            idx += len(self.square_ancilla_qubits)  # ruff:ignore[redefined-loop-name]
+            idx += len(self.square_ancilla_qubits)  # ruff:ignore[redefined-for-or-with-target]
             qbts = []
             for coord in [
                 (x - 2, y - 1),

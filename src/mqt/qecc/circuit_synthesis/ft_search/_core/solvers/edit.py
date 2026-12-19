@@ -55,7 +55,7 @@ class OrderSolver:
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with a better coupling order."""
         node = design.node(path)
@@ -197,11 +197,11 @@ class NeighbourhoodSolver:
     ctx_deps = ()
     name = "remove"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the design with one or two elements removed."""
         if path or design.root.opaque:
@@ -315,7 +315,7 @@ class PrepMoveSolver:
     ctx_deps = ("lam", "lams")
     name = "prepmove"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self, design: Design, path: tuple[int, ...], ctx: Context
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with a moved prep CNOT."""

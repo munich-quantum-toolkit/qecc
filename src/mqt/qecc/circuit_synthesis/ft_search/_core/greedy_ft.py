@@ -96,7 +96,7 @@ def greedy_ft(
             try:
                 # couplings at several times may cross non-commuting couplings of other checks
                 check_noiseless(c, state)
-            except Exception:  # ruff: ignore[blind-except]
+            except Exception:  # ruff: ignore[catch-exception-or-base-exception]
                 return None
         delta = check_added(c, state, t_cur, circ, rep) if by_order else None
         if delta is not None:

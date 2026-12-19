@@ -50,7 +50,7 @@ def circuit_choices(
     for mode, k in ctx.synth:
         try:
             pool = candidates(h, mode, k * max(ctx.pool, 1), synthesizers=ctx.synthesizers)
-        except Exception:  # ruff: ignore[blind-except, try-except-continue]  (external tool missing / failed)
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception, try-except-continue]  (external tool missing / failed)
             continue
         everything += [(mode, i, c) for i, c in enumerate(pool)]
         pool = [(i, c) for i, c in enumerate(pool) if str(c.to_stim()) not in seen]
@@ -113,7 +113,7 @@ def scope_slack(design: Design, path: tuple[int, ...]) -> int | None:
         parent = design.node(path[:-1])
         spec = parent.blocks[path[-1]][0]
         return block_slack(parent.truncated(path[-1]), spec)
-    except Exception:  # ruff: ignore[blind-except]
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
         return None
 
 
@@ -222,11 +222,11 @@ class QeccSolver:
     ctx_deps = ()
     name = "qecc"
 
-    def propose(  # ruff: ignore[no-self-use]  (solver interface)
+    def propose(  # ruff: ignore[unused-self]  (solver interface)
         self,
         design: Design,
         path: tuple[int, ...],
-        ctx: Context,  # ruff: ignore[unused-method-argument]  (solver interface)
+        ctx: Context,  # ruff: ignore[unused-method-parameter]  (solver interface)
     ) -> Iterator[tuple[str, Node]]:
         """Yield the scope with MQT QECC's verified prep."""
         node = design.node(path)
@@ -234,7 +234,7 @@ class QeccSolver:
             return
         try:
             circ = peham_verified(to_qecc_prep(node.base, design.t))
-        except Exception:  # ruff: ignore[blind-except]
+        except Exception:  # ruff: ignore[catch-exception-or-base-exception]
             return
         nd = copy.copy(node)
         nd.base, nd.opaque, nd.origin = circ, True, node.origin + "+qecc"
