@@ -142,7 +142,7 @@ def full(design: Design, ctx: Context, budget: float, found: list[Design] | None
             seen.add(k)
             try:
                 ok = evaluate_cached(v).ok
-            except Exception:  # ruff: ignore[blind-except]
+            except Exception:  # ruff: ignore[catch-exception-or-base-exception]
                 ok = False
             if ok:
                 cands += [v, *circuit(v, stop=stop)]

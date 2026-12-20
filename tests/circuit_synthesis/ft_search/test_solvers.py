@@ -94,7 +94,7 @@ class _FirstChecksBlock(BlockSolver):
         """A Z block of the "full" kind with a fixed check set."""
         super().__init__("Z", "full")
 
-    def propose(self, design: Design, path: tuple[int, ...], ctx: Context) -> Iterator[tuple[str, Node]]:  # ruff: ignore[no-self-use, unused-method-argument]  (solver interface)
+    def propose(self, design: Design, path: tuple[int, ...], ctx: Context) -> Iterator[tuple[str, Node]]:  # ruff: ignore[unused-self, unused-method-parameter]  (solver interface)
         """Yield the one block."""
         node = design.node(path)
         spec = BlockSpec("Z", gf2_row_basis(node.target.sz)[:5])

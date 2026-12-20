@@ -148,7 +148,7 @@ def _timed(limit: float, out: dict, body: Callable[[], object]) -> dict:
     try:
         with job_time_limit(limit):
             body()
-    except (Exception, JobTimeout):  # ruff: ignore[blind-except]
+    except (Exception, JobTimeout):  # ruff: ignore[catch-exception-or-base-exception]
         out["errors"].append(traceback.format_exc(limit=-4))
     out["seconds"] = time.time() - t0
     return out
@@ -747,7 +747,7 @@ def search(
                     broken = True
                     lost(kind, n)
                     continue
-                except Exception as e:  # ruff: ignore[blind-except]
+                except Exception as e:  # ruff: ignore[catch-exception-or-base-exception]
                     out = {"errors": [repr(e)], "seconds": time.time() - t0}
                 if kind == "node":
                     node_ready(n, out)

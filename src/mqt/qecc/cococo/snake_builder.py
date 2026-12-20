@@ -65,8 +65,8 @@ class SnakeBuilderSC:
         flat_smooth = {pos for group in positions_smooth for pos in group}
         flat_rough = {pos for group in positions_rough for pos in group}
         joint_positions = list(flat_smooth | flat_rough)
-        for pos in joint_positions:
-            if pos not in self.g.nodes():
+        for node in joint_positions:
+            if node not in self.g.nodes():
                 msg = "The input graph is chosen too small and cannot accommodate all qubits for the stabs."
                 raise ValueError(msg)
 
@@ -518,8 +518,8 @@ class SnakeBuilderSTDW:
         for tile in self.positions:
             all_pos += tile
         labels = {}
-        for i, pos in enumerate(all_pos):
-            labels.update({pos: i})
+        for i, node in enumerate(all_pos):
+            labels.update({node: i})
         self.labels = labels
 
         # assertions for q(d) per triangle and p(d)=(q(d)-1)/2 per triangle (number of patches)
@@ -1098,8 +1098,8 @@ class SnakeBuilderSteane:
         for tile in self.positions:
             all_pos += list(tile.keys())
         labels = {}
-        for i, pos in enumerate(all_pos):
-            labels.update({pos: i})
+        for i, node in enumerate(all_pos):
+            labels.update({node: i})
         self.labels = labels
 
     @staticmethod

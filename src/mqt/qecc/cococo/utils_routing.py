@@ -604,7 +604,7 @@ class BasicRouter:
         layer_idx: int,
         layer: Sequence[Gate],
         logical_pos: list[pos] | None,
-        factory_times: dict[pos, int],  # ruff:ignore[unused-method-argument]
+        factory_times: dict[pos, int],  # ruff:ignore[unused-method-parameter]
         max_overlap: int = 5,
     ) -> list[Gate]:
         """This is the fine-grained version of the find_max_vdp_set function."""
@@ -1162,7 +1162,7 @@ class TeleportationRouter(BasicRouter):
             # choose some node on the path randomly
             flag = False
             pathcopy = path.copy()
-            path = path[  # ruff:ignore[redefined-loop-name]
+            path = path[  # ruff:ignore[redefined-for-or-with-target]
                 1:-1
             ]  # remove last and first node from the list because those are logical data patches
             random.shuffle(path)
@@ -1378,7 +1378,7 @@ class TeleportationRouter(BasicRouter):
                 g_temp_temp = g_temp.copy()
                 g_temp_temp.remove_nodes_from(other_paths)
                 for path_label, path in vdp_dict.items():
-                    if isinstance(path_label, str):  # ruff:ignore[if-else-block-instead-of-if-exp]
+                    if isinstance(path_label, str):  # ruff:ignore[if-else-assignment-to-same-variable]
                         nodes_to_delete = path[1:]  # for idle move you need to delete more
                     else:
                         nodes_to_delete = path[1:-1]
@@ -1486,8 +1486,8 @@ class TeleportationRouter(BasicRouter):
         next_layers: list[Sequence[Gate]],
         init_steiner_dct: SteinerType,
         max_iters: int,
-        T_start: float,  # ruff:ignore[invalid-argument-name]
-        T_end: float,  # ruff:ignore[invalid-argument-name]
+        T_start: float,  # ruff:ignore[non-lowercase-parameter-name]
+        T_end: float,  # ruff:ignore[non-lowercase-parameter-name]
         alpha: float,
         k_lookahead: int,
         radius: int,
@@ -1917,8 +1917,8 @@ class TeleportationRouter(BasicRouter):
         terminal_pairs: Sequence[Gate],
         layout: dict[int, pos],
         max_iters: int,
-        T_start: float,  # ruff:ignore[invalid-argument-name]
-        T_end: float,  # ruff:ignore[invalid-argument-name]
+        T_start: float,  # ruff:ignore[non-lowercase-parameter-name]
+        T_end: float,  # ruff:ignore[non-lowercase-parameter-name]
         alpha: float,
         radius: int,
         k_lookahead: int,

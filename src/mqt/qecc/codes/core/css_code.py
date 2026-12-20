@@ -29,14 +29,14 @@ class CSSCode(StabilizerCode):
 
     def __init__(
         self,
-        Hx: npt.NDArray[np.int8] | None = None,  # ruff:ignore[invalid-argument-name]
-        Hz: npt.NDArray[np.int8] | None = None,  # ruff:ignore[invalid-argument-name]
+        Hx: npt.NDArray[np.int8] | None = None,  # ruff:ignore[non-lowercase-parameter-name]
+        Hz: npt.NDArray[np.int8] | None = None,  # ruff:ignore[non-lowercase-parameter-name]
         distance: int | None = None,
         x_distance: int | None = None,
         z_distance: int | None = None,
         n: int | None = None,
-        Lx: npt.NDArray[np.int8] | None = None,  # ruff:ignore[invalid-argument-name]
-        Lz: npt.NDArray[np.int8] | None = None,  # ruff:ignore[invalid-argument-name]
+        Lx: npt.NDArray[np.int8] | None = None,  # ruff:ignore[non-lowercase-parameter-name]
+        Lz: npt.NDArray[np.int8] | None = None,  # ruff:ignore[non-lowercase-parameter-name]
     ) -> None:
         """Initialize the code."""
         # Check/logical matrices are binary GF(2) arrays and are normalized to int8 below (via
@@ -105,22 +105,22 @@ class CSSCode(StabilizerCode):
             raise InvalidCSSCodeError(msg)
 
     @property
-    def Hx(self) -> npt.NDArray[np.int8]:  # ruff:ignore[invalid-function-name]
+    def Hx(self) -> npt.NDArray[np.int8]:  # ruff:ignore[non-lowercase-function-name]
         """The X-check matrix as a view into the stabilizer generators."""
         return self.generators.symplectic[: self._num_x_checks, : self.n]
 
     @property
-    def Hz(self) -> npt.NDArray[np.int8]:  # ruff:ignore[invalid-function-name]
+    def Hz(self) -> npt.NDArray[np.int8]:  # ruff:ignore[non-lowercase-function-name]
         """The Z-check matrix as a view into the stabilizer generators."""
         return self.generators.symplectic[self._num_x_checks :, self.n :]
 
     @property
-    def Lx(self) -> npt.NDArray[np.int8]:  # ruff:ignore[invalid-function-name]
+    def Lx(self) -> npt.NDArray[np.int8]:  # ruff:ignore[non-lowercase-function-name]
         """The logical X matrix as a view into the logical X operators."""
         return self.x_logicals.get_x_part()
 
     @property
-    def Lz(self) -> npt.NDArray[np.int8]:  # ruff:ignore[invalid-function-name]
+    def Lz(self) -> npt.NDArray[np.int8]:  # ruff:ignore[non-lowercase-function-name]
         """The logical Z matrix as a view into the logical Z operators."""
         return self.z_logicals.get_z_part()
 
@@ -192,7 +192,7 @@ class CSSCode(StabilizerCode):
         return bool(rank_x == mod2.rank(self.Hz) == mod2.rank(np.vstack([self.Hx, self.Hz])))
 
     @staticmethod
-    def _check_valid_check_matrices(Hx: npt.NDArray[np.int8] | None, Hz: npt.NDArray[np.int8] | None) -> None:  # ruff:ignore[invalid-argument-name]
+    def _check_valid_check_matrices(Hx: npt.NDArray[np.int8] | None, Hz: npt.NDArray[np.int8] | None) -> None:  # ruff:ignore[non-lowercase-parameter-name]
         """Check if the code is a valid CSS code."""
         if Hx is not None and Hz is not None:
             if Hx.shape[1] != Hz.shape[1]:
