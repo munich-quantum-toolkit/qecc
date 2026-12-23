@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   change-detection:
     name: 🔍 Change
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-change-detection.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-change-detection.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     permissions:
       pull-requests: read
 
@@ -25,7 +25,7 @@ jobs:
     name: 📚 Docs
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-docs)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     permissions:
       actions: read # Shared publisher downloads docs artifacts
       contents: read
@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         runs-on: [ubuntu-26.04, ubuntu-26.04-arm, macos-26, windows-2025]
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-tests.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-tests.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     with:
       runs-on: ${{ matrix.runs-on }}
       use-sccache-gha: false
@@ -50,7 +50,7 @@ jobs:
     name: 🐍 Coverage
     needs: [change-detection, python-tests]
     if: fromJSON(needs.change-detection.outputs.run-python-tests)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-coverage.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-coverage.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     permissions:
       contents: read
       id-token: write
@@ -59,10 +59,8 @@ jobs:
     name: 🐍 Lint
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-python-linter)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-linter.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-linter.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     with:
-      enable-ty: true
-      enable-mypy: false
       use-sccache-gha: false
     permissions:
       contents: read
@@ -71,7 +69,7 @@ jobs:
     name: 🐍 Packaging
     needs: change-detection
     if: fromJSON(needs.change-detection.outputs.run-cd)
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     permissions:
       contents: read
 

@@ -19,40 +19,16 @@ jobs:
     name: 🔍 Check release
     permissions:
       contents: read
-    runs-on: ubuntu-slim
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false
-
-      - name: Check branch and project version
-        id: version
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          version=$(uv version --short)
-          if [[ ! "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ || "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "Release requires a stable X.Y.Z version on main." >&2
-            exit 1
-          fi
-          if [[ "$RELEASE_VERSION" != "$version" ]]; then
-            echo "Requested version $RELEASE_VERSION does not match project version $version." >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-release-validation.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    with:
+      version: ${{ inputs.version }}
 
   packaging:
     name: 🐍 Packaging
     needs: check-release
     permissions:
       contents: read
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
 
   approve-release:
     name: 🔐 Approve release
@@ -64,17 +40,17 @@ jobs:
 
   publish-github:
     name: 🚀 Publish to GitHub
-    needs: [check-release, approve-release]
+    needs: approve-release
     permissions:
       contents: write
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-github-release.yml@ffe0f2765a034310f50e3e17715e744daf9789b1 # v3.0.0
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-github-release.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
     with:
-      version: ${{ needs.check-release.outputs.version }}
+      version: ${{ inputs.version }}
       has-changelog: false
-      release-name: MQT QECC ${{ needs.check-release.outputs.version }} Release
+      release-name: MQT QECC ${{ inputs.version }} Release
 
   publish-pypi:
     name: 🚀 Publish to PyPI
@@ -82,7 +58,7 @@ jobs:
     environment:
       name: pypi
       url: https://pypi.org/p/mqt.qecc
-    needs: [packaging, publish-github]
+    needs: publish-github
     permissions:
       attestations: write # Needed to attest the built artifacts
       contents: read
@@ -98,3 +74,15 @@ jobs:
         with:
           subject-path: dist/*
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  bump-dev-version:
+    name: 🔖 Bump development version
+    needs: publish-pypi
+    permissions:
+      contents: read
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-dev-version-bump.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    secrets:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+    with:
+      version: ${{ inputs.version }}

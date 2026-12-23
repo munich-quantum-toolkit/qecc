@@ -18,6 +18,7 @@ jobs:
       contents: read
     steps:
       - id: create-token
+        if: github.ref == 'refs/heads/main'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.APP_ID }}
@@ -26,7 +27,7 @@ jobs:
           permission-pull-requests: write # Needed to open the templating pull request
       - uses: munich-quantum-toolkit/templates@13449c1b349bd940ae04b28c84c5774e2b385446 # v1.8.1
         with:
-          token: ${{ steps.create-token.outputs.token }}
+          token: ${{ steps.create-token.outputs.token || github.token }}
           name: QECC
           organization: ${{ github.repository_owner }}
           project-type: pure-python

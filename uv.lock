@@ -1668,14 +1668,14 @@ wheels = [
 
 [[package]]
 name = "mqt-nox"
-version = "1.0.2"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "nox" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b8/db/b4614be9b71fd59241b11965039c269b68e436fc367ba7056dc021da4ac9/mqt_nox-1.0.2.tar.gz", hash = "sha256:bc5e41bc3a196e70d0c1d504eeb68ca4050dd86aec7f0668967b058a5b2d57a6", size = 14847, upload-time = "2026-11-30T15:08:56.771Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4c/a0/89ad71e2f76f1023822622ac4c83599c7578f92f623f3bf66966c3be494e/mqt_nox-1.1.0.tar.gz", hash = "sha256:c0caec64493174a16e4ee77804d6cd6d2a1ca6182b655ee23736af3ba5b51b51", size = 15037, upload-time = "2026-12-21T17:24:30.692Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fb/41/24393f6006e3fe459081e8cafe1ca4448a7d834f95e7ad9f166ee8c67e92/mqt_nox-1.0.2-py3-none-any.whl", hash = "sha256:1991ad8d9ebbd3cba7ee55fdcce11449a7cf1ca53c663a4c67369b1572300016", size = 11233, upload-time = "2026-11-30T15:08:55.704Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/c4/6aca78212891270dec45dff631b084b335a83be96ddec86a2860e748fc10/mqt_nox-1.1.0-py3-none-any.whl", hash = "sha256:6d3bcac7e2301381972a8fd9afe435ff324357a71c671480c8e65167023d2c9c", size = 11286, upload-time = "2026-12-21T17:24:29.687Z" },
 ]
 
 [[package]]
@@ -1781,7 +1781,7 @@ provides-extras = ["qsample"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "mqt-nox", specifier = "~=1.0.2" },
+    { name = "mqt-nox", specifier = "~=1.1.0" },
     { name = "nox", specifier = ">=2026.10.20" },
     { name = "pytest", specifier = ">=9.0.1" },
     { name = "pytest-console-scripts", specifier = ">=1.4.1" },

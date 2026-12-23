@@ -115,7 +115,7 @@ Discussions = "https://github.com/munich-quantum-toolkit/qecc/discussions"
 [dependency-groups]
 dev = [
   { include-group = "test" },
-  "mqt-nox~=1.0.2",
+  "mqt-nox~=1.1.0",
   "nox>=2026.10.20",
 ]
 test = [

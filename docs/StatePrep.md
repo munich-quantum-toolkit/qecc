@@ -429,12 +429,12 @@ det_verify_x.hook_corrections
 
 ### Simulating deterministic state preparation circuits with Qsample
 
-```{warning}
+:::{warning}
 Due to [`qsample`](https://github.com/dpwinter/qsample) not being actively
 maintained, this feature is optional. To use this feature, install QECC with the
 `qsample` extra (`uv pip install "mqt.qecc[qsample]"`) or install qsample
 locally. See the {doc}`installation instructions <installation>` for details.
-```
+:::
 
 The resulting `DeterministicVerification` object can be used to directly
 simulate the deterministic state preparation circuit using the
