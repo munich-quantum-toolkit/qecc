@@ -19,7 +19,7 @@ jobs:
     name: 🔍 Check release
     permissions:
       contents: read
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-release-validation.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-release-validation.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       version: ${{ inputs.version }}
 
@@ -28,7 +28,7 @@ jobs:
     needs: check-release
     permissions:
       contents: read
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-python-packaging-build.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
 
   approve-release:
     name: 🔐 Approve release
@@ -43,7 +43,7 @@ jobs:
     needs: approve-release
     permissions:
       contents: write
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-github-release.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-github-release.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
@@ -80,7 +80,7 @@ jobs:
     needs: publish-pypi
     permissions:
       contents: read
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-dev-version-bump.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-dev-version-bump.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     secrets:
       APP_ID: ${{ secrets.APP_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

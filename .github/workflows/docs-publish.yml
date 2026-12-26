@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   publish:
-    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@e83939ee416074b48eccb2022767de812c701465 # v3.1.1
+    uses: munich-quantum-toolkit/workflows/.github/workflows/reusable-docs.yml@13350d1839a72acdcc87c1b12a9239faf5899b5d # v3.1.2
     with:
       project-slug: mqt-qecc
       build-workflows: '[".github/workflows/ci.yml", ".github/workflows/docs.yml"]'
