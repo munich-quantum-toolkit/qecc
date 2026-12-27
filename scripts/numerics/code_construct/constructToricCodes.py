@@ -5,6 +5,11 @@
 #
 # Licensed under the MIT License
 
+# /// script
+# requires-python = ">=3.11,<3.15"
+# dependencies = ["bposd==2.1", "ldpc>=2.3.10,<3", "numpy>=1.24.1"]
+# ///
+
 """Toric code construction."""
 
 # using tools from https://github.com/quantumgizmos/bp_osd
@@ -21,4 +26,4 @@ for i in range(2, 100):
 
     qcode = hgp(h1, h2, compute_distance=True)
     if qcode.test:  # to make sure it is a valid css code
-        np.savetxt(f"./toric_{qcode.code_params}_hz.txt", qcode.hz, fmt="%d", newline="\n")
+        np.savetxt(f"./toric_{qcode.code_params}_hz.txt", qcode.hz.toarray(), fmt="%d", newline="\n")

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from scipy.special import expit
 
 from mqt.qecc import CSSCode
 from mqt.qecc.analog_information_decoding.simulators import simulation
@@ -343,8 +344,8 @@ def test_two_stage_analog_tg_uses_channel_of_error_type(
 
     assert sim.x_abpd is not None
     assert sim.z_abpd is not None
-    assert np.allclose(np.asarray(sim.x_abpd.channel_probs)[:n], x_channel)
-    assert np.allclose(np.asarray(sim.z_abpd.channel_probs)[:n], z_channel)
+    assert np.allclose(expit(-sim.x_abpd.log_prob_ratios[:n]), x_channel)
+    assert np.allclose(expit(-sim.z_abpd.log_prob_ratios[:n]), z_channel)
 
 
 @pytest.mark.parametrize("single_stage", [True, False])

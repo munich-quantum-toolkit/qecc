@@ -13,9 +13,10 @@ import json
 import locale
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+from ldpc import BpOsdDecoder
 from scipy.special import erfc, erfcinv
 
 from mqt.qecc.mod2 import rank
@@ -23,9 +24,55 @@ from mqt.qecc.mod2 import rank
 from .data_utils import calculate_error_rates, replace_inf
 
 if TYPE_CHECKING:
-    from numpy.typing import NDArray
+    from numpy.typing import ArrayLike, NDArray
+    from scipy.sparse import csr_matrix
 
     from .data_utils import BpParams
+
+
+def make_bposd_decoder(
+    pcm: NDArray[np.int32] | csr_matrix, channel_probs: NDArray[np.float64], params: BpParams
+) -> BpOsdDecoder:
+    """Build a BP+OSD decoder from the simulator settings.
+
+    A zero iteration limit allows one iteration per column of the check matrix.
+    OSD uses the log-likelihood ratios from the last BP iteration.
+    """
+    check_update = params.bp_method
+    if check_update.lower() in {"minimum_sum", "minimum sum", "min_sum", "min sum", "ms", "1"}:
+        check_update = "MinSum"
+    elif check_update.lower() in {"product_sum", "prod_sum", "prod sum", "ps", "0"}:
+        check_update = "ProductSum"
+
+    schedule = params.schedule
+    if schedule.lower() in {"parallel", "p", "0"}:
+        schedule = "SingleScanFlooding"
+    elif schedule.lower() in {"serial", "s", "1"}:
+        schedule = "SerialVerticalBitwise"
+    order = params.serial_schedule_order
+
+    osd_method = params.osd_method
+    if osd_method.lower() in {"osd0", "0"}:
+        osd_method = "OSD_0"
+    elif osd_method.lower() in {"e", "exhaustive"}:
+        osd_method = "OSD_E"
+    elif osd_method.lower() in {"cs", "combination_sweep", "1"}:
+        osd_method = "OSD_CS"
+
+    return BpOsdDecoder(
+        # ldpc accepts SciPy sparse matrices, but its type annotations only include array-like inputs.
+        cast("ArrayLike", pcm),
+        channel_probs=channel_probs,
+        max_iterations=params.max_bp_iter or pcm.shape[1],
+        check_update=check_update,
+        min_sum_normalization=params.ms_scaling_factor,
+        schedule=schedule,
+        layers=[[i] for i in order] if order is not None else None,
+        osd_method=osd_method,
+        osd_order=params.osd_order,
+        llr_history="final",
+        precision="f64",
+    )
 
 
 def alist2numpy(fname: str) -> NDArray[np.int32]:  # current original implementation is buggy
@@ -51,7 +98,7 @@ def alist2numpy(fname: str) -> NDArray[np.int32]:  # current original implementa
 def check_logical_err_h(
     check_matrix: NDArray[np.int32],
     original_err: NDArray[np.int32],
-    decoded_estimate: NDArray[np.int32],
+    decoded_estimate: NDArray[np.int32] | NDArray[np.uint8],
 ) -> bool:
     """Checks if the residual error is a logical error."""
     _, n = check_matrix.shape

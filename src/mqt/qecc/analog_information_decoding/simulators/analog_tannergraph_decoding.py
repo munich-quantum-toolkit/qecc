@@ -12,7 +12,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from ldpc.bposd_decoder import BpOsdDecoder
 
 from ..utils import simulation_utils
 from ..utils.data_utils import calculate_error_rates, check_code_params, is_converged
@@ -69,26 +68,9 @@ class AnalogTannergraphDecoder:
             raise ValueError(msg)
         self.sigma: float = sigma
 
-        self.bposd_decoder = BpOsdDecoder(
-            pcm=self.atg.astype(np.int_),
-            channel_probs=np.hstack((self.error_channel, np.zeros(self.m))),  # initd as dummy for now
-            max_iter=self.bp_params.max_bp_iter,
-            bp_method=self.bp_params.bp_method,
-            osd_order=self.bp_params.osd_order,
-            osd_method=self.bp_params.osd_method,
-            ms_scaling_factor=self.bp_params.ms_scaling_factor,
-            schedule=self.bp_params.schedule,
-            omp_thread_count=self.bp_params.omp_thread_count,
-            serial_schedule_order=self.bp_params.serial_schedule_order,
+        self.bposd_decoder = simulation_utils.make_bposd_decoder(
+            self.atg, np.hstack((self.error_channel, np.zeros(self.m))), self.bp_params
         )
-
-        # self.bp_decoder = bp_decoder(
-        #     parity_check_matrix=self.atg,
-        #     channel_probs=np.hstack((self.error_channel, np.zeros(self.m))),  # initd as dummy for now
-        #     max_iter=self.bp_params.max_bp_iter,
-        #     bp_method=self.bp_params.bp_method,
-        #     ms_scaling_factor=self.bp_params.ms_scaling_factor,
-        # )
 
     def _set_analog_syndrome(self, analog_syndrome: NDArray[np.float64]) -> None:
         """Initializes the error channel of the BP decoder.
@@ -97,7 +79,7 @@ class AnalogTannergraphDecoder:
         :param analog_syndrome: the analog syndrome values to initialize the virtual nodes with.
         """
         new_channel = np.hstack((
-            self.bposd_decoder.channel_probs[: self.n],
+            self.error_channel,
             simulation_utils.get_virtual_check_init_vals(analog_syndrome, self.sigma),
         ))
         self.bposd_decoder.update_channel_probs(new_channel)
@@ -111,7 +93,10 @@ class AnalogTannergraphDecoder:
         """
         self._set_analog_syndrome(analog_syndrome)
         return np.asarray(
-            self.bposd_decoder.decode(simulation_utils.get_binary_from_analog(analog_syndrome)), dtype=np.int32
+            self.bposd_decoder.decode(
+                simulation_utils.get_binary_from_analog(analog_syndrome), num_threads=self.bp_params.omp_thread_count
+            ),
+            dtype=np.int32,
         )
 
 

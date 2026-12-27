@@ -5,6 +5,11 @@
 #
 # Licensed under the MIT License
 
+# /// script
+# requires-python = ">=3.11,<3.15"
+# dependencies = ["bposd==2.1", "ldpc>=2.3.10,<3", "numpy>=1.24.1"]
+# ///
+
 """Construction of HGP codes."""
 
 from __future__ import annotations
@@ -18,14 +23,13 @@ h = np.loadtxt("./mkmn_24_6_10.txt").astype(int)
 seed_code = np.loadtxt("./mkmn_24_6_10.txt").astype(int)
 # print(seed_code)
 qcode = hgp(seed_code, compute_distance=True)
-qcode.canonical_logicals()
 qcode.test()
 print(qcode.code_params)
 print(qcode.hx)
 print("hx:")
 print(qcode.hz)
-np.savetxt(f"./hgp_{qcode.code_params}_hz.txt", qcode.hz, fmt="%d", newline="\n")
-np.savetxt(f"./hgp_{qcode.code_params}_hx.txt", qcode.hx, fmt="%d", newline="\n")
+np.savetxt(f"./hgp_{qcode.code_params}_hz.txt", qcode.hz.toarray(), fmt="%d", newline="\n")
+np.savetxt(f"./hgp_{qcode.code_params}_hx.txt", qcode.hx.toarray(), fmt="%d", newline="\n")
 
 # larger code
 # a1 = pt.array([
@@ -36,4 +40,4 @@ np.savetxt(f"./hgp_{qcode.code_params}_hx.txt", qcode.hx, fmt="%d", newline="\n"
 # H = a1.to_binary(lift_parameter=13)
 # qcode = hgp(H, H, compute_distance=True)
 # qcode.test()
-# np.savetxt(f"./hgp_{qcode.code_params}_hz.txt", qcode.hz, fmt='%d', newline='\n')
+# np.savetxt(f"./hgp_{qcode.code_params}_hz.txt", qcode.hz.toarray(), fmt='%d', newline='\n')

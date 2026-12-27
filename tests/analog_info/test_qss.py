@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
-from ldpc.bposd_decoder import BpOsdDecoder
+from ldpc import BpOsdDecoder
+from scipy.special import expit
 
 from mqt.qecc import QssSimulator
 from mqt.qecc.analog_information_decoding.utils import simulation_utils
@@ -85,9 +86,11 @@ def test_err_channel_setup(qss_simulator: QssSimulator) -> None:
 
 def test_decoder_error_channel_setup(qss_simulator: QssSimulator) -> None:
     """Test simulator decoder error channel initialization."""
-    expected = np.full((1, 20), 0.06666667)
+    expected = np.full(20, 0.06666667)
     assert isinstance(qss_simulator.decoder, BpOsdDecoder)
-    assert np.allclose(qss_simulator.decoder.channel_probs, expected)
+    qss_simulator.decoder.decode(np.zeros(qss_simulator.H3D.shape[0], dtype=np.int32))
+    assert qss_simulator.decoder.iter == 0
+    assert np.allclose(expit(-qss_simulator.decoder.log_prob_ratios), expected)
 
 
 def test_single_sample(qss_simulator: QssSimulator) -> None:

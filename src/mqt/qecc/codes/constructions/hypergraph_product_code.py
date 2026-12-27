@@ -5,7 +5,7 @@
 #
 # Licensed under the MIT License
 
-"""Hypergraph product code constructions (3D and 4D, dense and sparse)."""
+"""Hypergraph product code constructions (2D, 3D, and 4D)."""
 
 from __future__ import annotations
 
@@ -49,6 +49,25 @@ def _run_checks_scipy(
     if not (_sparse_all_zeros(sd_1 @ sd_2) and _sparse_all_zeros(sd_2 @ sd_3) and _sparse_all_zeros(sd_3 @ sd_4)):
         msg = "Error generating 4D code, boundary maps do not square to zero"
         raise RuntimeError(msg)
+
+
+def generate_sparse_2d_product_code(h1: csr_matrix, h2: csr_matrix) -> tuple[csr_matrix, csr_matrix]:
+    """Build the boundary maps ``(hx, hz^T)`` of the hypergraph product of two seed check matrices.
+
+    The first block of columns of each check matrix corresponds to pairs of
+    bits in the seed codes. The second block corresponds to pairs of checks.
+    """
+    m1, n1 = h1.shape
+    m2, n2 = h2.shape
+    hx = sparse.hstack(
+        (sparse.kron(h1, sparse.identity(n2, dtype=np.int32)), sparse.kron(sparse.identity(m1, dtype=np.int32), h2.T)),
+        format="csr",
+    )
+    hz_t = sparse.vstack(
+        (sparse.kron(sparse.identity(n1, dtype=np.int32), h2.T), sparse.kron(h1, sparse.identity(m2, dtype=np.int32))),
+        format="csr",
+    )
+    return hx, hz_t
 
 
 def generate_4d_product_code(

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 from mqt.qecc.codes.constructions.hypergraph_product_code import (
     generate_3d_product_code,
     generate_4d_product_code,
+    generate_sparse_2d_product_code,
     generate_sparse_3d_product_code,
     generate_sparse_4d_product_code,
 )
@@ -33,6 +34,30 @@ def boundary_maps() -> tuple[NDArray[np.int32], NDArray[np.int32], NDArray[np.in
     a_2 = np.array([[1, 1], [1, 1]], dtype=np.int32)
     p = np.array([[1, 1]], dtype=np.int32)
     return a_1, a_2, p
+
+
+def test_generate_sparse_2d_product_code() -> None:
+    """The product of two different repetition codes orders bit pairs before check pairs."""
+    h1 = csr_matrix([[1, 1, 0], [0, 1, 1]], dtype=np.int32)
+    h2 = csr_matrix([[1, 1]], dtype=np.int32)
+    hx, hz_t = generate_sparse_2d_product_code(h1, h2)
+    assert np.array_equal(
+        hx.toarray(),
+        [
+            [1, 0, 1, 0, 0, 0, 1, 0],
+            [0, 1, 0, 1, 0, 0, 1, 0],
+            [0, 0, 1, 0, 1, 0, 0, 1],
+            [0, 0, 0, 1, 0, 1, 0, 1],
+        ],
+    )
+    assert np.array_equal(
+        hz_t.T.toarray(),
+        [
+            [1, 1, 0, 0, 0, 0, 1, 0],
+            [0, 0, 1, 1, 0, 0, 1, 1],
+            [0, 0, 0, 0, 1, 1, 0, 1],
+        ],
+    )
 
 
 def test_generate_3d_product_code(

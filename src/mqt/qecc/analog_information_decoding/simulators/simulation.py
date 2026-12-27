@@ -14,7 +14,6 @@ from timeit import default_timer as timer
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from ldpc.bposd_decoder import BpOsdDecoder
 
 from ..utils.data_utils import (
     calculate_error_rates,
@@ -33,10 +32,12 @@ from ..utils.simulation_utils import (
     get_sigma_from_syndr_er,
     get_virtual_check_init_vals,
     is_logical_err,
+    make_bposd_decoder,
     write_results,
 )
 
 if TYPE_CHECKING:
+    from ldpc import BpOsdDecoder
     from numpy.typing import NDArray
 
     from ..utils.data_utils import BpParams
@@ -330,8 +331,8 @@ class SingleShotSimulator:
     def _decode_ss_no_meta(
         self,
         syndrome_w_err: NDArray[np.float64],
-        analog_tg_decoder: Any,  # ruff:ignore[any-type]
-        standard_decoder: Any,  # ruff:ignore[any-type]
+        analog_tg_decoder: BpOsdDecoder | None,
+        standard_decoder: BpOsdDecoder,
         bit_err_channel: NDArray[np.float64],
         sigma: float,
     ) -> tuple[NDArray[np.int32], int]:
@@ -341,6 +342,7 @@ class SingleShotSimulator:
         Otherwise, we decode the standard check matrix with BPOSD.
         """
         if self.analog_tg:
+            assert analog_tg_decoder is not None
             decoded = self._analog_tg_decoding(
                 decoder=analog_tg_decoder,
                 hard_syndrome=get_binary_from_analog(syndrome_w_err),
@@ -350,14 +352,14 @@ class SingleShotSimulator:
             )
             it = analog_tg_decoder.iter
         else:
-            decoded = standard_decoder.decode(syndrome_w_err)
+            decoded = standard_decoder.decode(syndrome_w_err.astype(np.int32, copy=False)).astype(np.int32)
             it = standard_decoder.iter
         return decoded, it
 
     def _decode_ss_with_meta(
         self,
         syndrome_w_err: NDArray[np.float64],
-        ss_bpd: Any,  # ruff:ignore[any-type]
+        ss_bpd: BpOsdDecoder,
         meta_pcm: NDArray[np.int32],
         bit_err_channel: NDArray[np.float64],
         sigma: float,
@@ -381,12 +383,12 @@ class SingleShotSimulator:
             meta_syndr = (meta_pcm @ syndrome_w_err) % 2
             ss_syndr = np.hstack((syndrome_w_err, meta_syndr))
             # only first n bit are data, the other are virtual nodes and can be discarded for estimate
-            decoded = ss_bpd.decode(ss_syndr)[: self.n]
+            decoded = ss_bpd.decode(ss_syndr.astype(np.int32, copy=False))[: self.n].astype(np.int32)
         return decoded, ss_bpd.iter
 
     def _ss_analog_tg_decoding(
         self,
-        decoder: Any,  # ruff:ignore[any-type]
+        decoder: BpOsdDecoder,
         analog_syndrome: NDArray[np.float64],
         meta_pcm: NDArray[np.int32],
         bit_err_channel: NDArray[np.float64],
@@ -441,7 +443,9 @@ class SingleShotSimulator:
         else:
             x_syndrome_repaired = self._get_hard_syndrome(x_syndrome_w_err)
 
-        if self.analog_tg:  # decode with analog tg method - update channel probs to init analog nodes
+        if self.analog_tg:
+            assert self.x_abpd is not None
+            assert self.z_abpd is not None
             x_decoded = self._analog_tg_decoding(
                 decoder=self.x_abpd,
                 hard_syndrome=x_syndrome_repaired,
@@ -457,8 +461,8 @@ class SingleShotSimulator:
                 sigma=self.sigma_z,
             )
         else:
-            x_decoded = self.x_bpd.decode(x_syndrome_repaired)
-            z_decoded = self.z_bpd.decode(z_syndrome_repaired)
+            x_decoded = self.x_bpd.decode(x_syndrome_repaired).astype(np.int32)
+            z_decoded = self.z_bpd.decode(z_syndrome_repaired).astype(np.int32)
 
         return x_decoded, z_decoded
 
@@ -466,7 +470,7 @@ class SingleShotSimulator:
         self,
         syndrome_w_err: NDArray[np.float64],
         meta_pcm: NDArray[np.int32],
-        m_bp: Any,  # ruff:ignore[any-type]
+        m_bp: BpOsdDecoder,
     ) -> NDArray[np.int32]:
         """Decodes the noisy syndrome using the meta code.
 
@@ -495,7 +499,7 @@ class SingleShotSimulator:
 
     def _analog_tg_decoding(
         self,
-        decoder: Any,  # ruff:ignore[any-type]
+        decoder: BpOsdDecoder,
         analog_syndrome: NDArray[np.float64],
         hard_syndrome: NDArray[np.int32],
         bit_err_channel: NDArray[np.float64],
@@ -632,17 +636,9 @@ class SingleShotSimulator:
         self,
         pcm: NDArray[np.int32],
         channel_probs: NDArray[np.float64],
-    ) -> Any:  # ruff:ignore[any-type]
+    ) -> BpOsdDecoder:
         """Initialize a BP+OSD decoder for the given check matrix and channel probabilities."""
-        return BpOsdDecoder(
-            pcm=pcm.astype(np.int_),
-            channel_probs=channel_probs,
-            max_iter=self.bp_params.max_bp_iter,
-            bp_method=self.bp_params.bp_method,
-            osd_order=self.bp_params.osd_order,
-            osd_method=self.bp_params.osd_method,
-            ms_scaling_factor=self.bp_params.ms_scaling_factor,
-        )
+        return make_bposd_decoder(pcm, channel_probs, self.bp_params)
 
     def construct_analog_pcms(self) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
         """Constructs apcm = [H | I_m] where I_m is the m x m identity matrix."""
