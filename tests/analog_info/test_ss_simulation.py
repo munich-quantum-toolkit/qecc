@@ -438,7 +438,11 @@ def test_constructor_writes_no_file(
 
 
 def _hard_syndrome_simulator(
-    hx: NDArray[np.int32], hz: NDArray[np.int32], single_stage: bool, seed: int = 1
+    hx: NDArray[np.int32],
+    hz: NDArray[np.int32],
+    single_stage: bool,
+    seed: int = 1,
+    mx: NDArray[np.int32] | None = None,
 ) -> SingleShotSimulator:
     return SingleShotSimulator(
         codename="toric3",
@@ -447,13 +451,13 @@ def _hard_syndrome_simulator(
         single_stage=single_stage,
         seed=seed,
         bias=np.array([1.0, 1.0, 1.0]),
-        x_meta=False,
+        x_meta=mx is not None,
         z_meta=False,
         sus_th_depth=2,
         bp_params=BpParams(osd_order=0, osd_method="osd0"),
         hx=hx,
         hz=hz,
-        mx=None,
+        mx=mx,
         mz=None,
         lx=None,
         lz=None,
@@ -462,11 +466,17 @@ def _hard_syndrome_simulator(
 
 
 @pytest.mark.parametrize("single_stage", [True, False])
+@pytest.mark.parametrize("with_meta", [True, False])
 def test_hard_syndrome_sample(
-    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]],
+    single_stage: bool,
+    with_meta: bool,
 ) -> None:
     """Decoding with hard syndrome noise needs no standard deviation of analog syndrome noise."""
-    sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=single_stage)
+    hx, hz = toric_code_checks
+    # Each qubit belongs to two X checks, so the product of all X checks is the identity.
+    mx = np.ones((1, hx.shape[0]), dtype=np.int32) if with_meta else None
+    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, mx=mx)
     x_fail, z_fail = sim._single_sample()  # ruff:ignore[private-member-access]
     assert isinstance(x_fail, bool)
     assert isinstance(z_fail, bool)
