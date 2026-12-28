@@ -69,7 +69,9 @@ class AnalogTannergraphDecoder:
         self.sigma: float = sigma
 
         self.bposd_decoder = simulation_utils.make_bposd_decoder(
-            self.atg, np.hstack((self.error_channel, np.zeros(self.m))), self.bp_params
+            self.atg,
+            np.hstack((self.error_channel, np.zeros(self.m))),
+            self.bp_params,
         )
 
     def _set_analog_syndrome(self, analog_syndrome: NDArray[np.float64]) -> None:
@@ -94,7 +96,8 @@ class AnalogTannergraphDecoder:
         self._set_analog_syndrome(analog_syndrome)
         return np.asarray(
             self.bposd_decoder.decode(
-                simulation_utils.get_binary_from_analog(analog_syndrome), num_threads=self.bp_params.omp_thread_count
+                simulation_utils.get_binary_from_analog(analog_syndrome),
+                num_threads=self.bp_params.omp_thread_count,
             ),
             dtype=np.int32,
         )

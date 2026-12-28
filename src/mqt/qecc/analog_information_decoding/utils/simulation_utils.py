@@ -31,7 +31,9 @@ if TYPE_CHECKING:
 
 
 def make_bposd_decoder(
-    pcm: NDArray[np.int32] | csr_matrix, channel_probs: NDArray[np.float64], params: BpParams
+    pcm: NDArray[np.int32] | csr_matrix,
+    channel_probs: NDArray[np.float64],
+    params: BpParams,
 ) -> BpOsdDecoder:
     """Build a BP+OSD decoder from the simulator settings.
 
@@ -60,7 +62,6 @@ def make_bposd_decoder(
         osd_method = "OSD_CS"
 
     return BpOsdDecoder(
-        # ldpc accepts SciPy sparse matrices, but its type annotations only include array-like inputs.
         cast("ArrayLike", pcm),
         channel_probs=channel_probs,
         max_iterations=params.max_bp_iter or pcm.shape[1],
