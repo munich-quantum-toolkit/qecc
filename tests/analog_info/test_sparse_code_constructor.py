@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 def test_create_code_builds_valid_css_code_via_sparse_3d(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The 3D hypergraph product of three repetition codes has commuting checks."""
+    """`create_code` builds commuting X and Z checks for the 3D product of three repetition codes."""
     captured: dict[str, NDArray[np.int32]] = {}
 
     def _capture(hx: csr_matrix, hz: csr_matrix, _codename: str) -> None:
