@@ -116,6 +116,8 @@ def test_set_analog_syndrome(atd: AnalogTannergraphDecoder, error_channel: NDArr
     [
         BpParams(),
         BpParams(bp_method="ps", max_bp_iter=0, schedule="serial", serial_schedule_order=[4, 3, 2, 1, 0]),
+        BpParams(max_bp_iter=1, osd_method="exhaustive", osd_order=1),
+        BpParams(max_bp_iter=1, osd_method="combination_sweep", osd_order=1),
     ],
 )
 def test_analog_reliability_changes_correction(params: BpParams) -> None:
