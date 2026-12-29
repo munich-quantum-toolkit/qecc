@@ -5,7 +5,11 @@
 #
 # Licensed under the MIT License
 
-"""Write both check matrices of a hypergraph product code."""
+"""Write both check matrices of a hypergraph product code.
+
+The bundled seed matrix comes from
+https://github.com/quantumgizmos/bp_osd/blob/a179e6e86237f4b9cc2c952103fce919da2777c8/examples/codes/classical_seed_codes/mkmn_24_6_10.txt.
+"""
 
 from __future__ import annotations
 

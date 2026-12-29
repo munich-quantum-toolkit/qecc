@@ -5,7 +5,11 @@
 #
 # Licensed under the MIT License
 
-"""Write the check matrices of a lifted product code."""
+"""Write the check matrices of a lifted product code.
+
+The protograph comes from
+https://github.com/quantumgizmos/bias_tailored_qldpc/blob/0f0b1e13e6ae8248b7d1be89f7e54a49f013060c/README.md#L452-L456.
+"""
 
 from __future__ import annotations
 

@@ -5,13 +5,16 @@
 #
 # Licensed under the MIT License
 
-"""Generate the lifted hypergraph product of the protographs a and b. From Roffe's LDPC library."""
+"""Construct lifted and bias-tailored hypergraph product codes from protographs.
+
+This module adapts the implementation from
+https://github.com/quantumgizmos/bias_tailored_qldpc/blob/0f0b1e13e6ae8248b7d1be89f7e54a49f013060c/lifted_hgp.py.
+"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-# taken from https://github.com/quantumgizmos/bias_tailored_qldpc
 import ldpc.protograph as pt
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -77,7 +80,7 @@ class LiftedHgp:
 
 
 class BiasTailoredLiftedProduct:
-    """Generate the bias-tailored lifted hypergraph product of the protographs a and b. From Roffe's LDPC library."""
+    """Generate the bias-tailored lifted hypergraph product of the protographs a and b."""
 
     def __init__(
         self,

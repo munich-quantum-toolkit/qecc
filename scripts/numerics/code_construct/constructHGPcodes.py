@@ -5,7 +5,14 @@
 #
 # Licensed under the MIT License
 
-"""Write the X checks of two hypergraph product codes."""
+"""Write the X checks of two hypergraph product codes.
+
+The bundled seed matrix comes from
+https://github.com/quantumgizmos/bp_osd/blob/a179e6e86237f4b9cc2c952103fce919da2777c8/examples/codes/classical_seed_codes/mkmn_24_6_10.txt.
+
+The protograph comes from
+https://github.com/quantumgizmos/bias_tailored_qldpc/blob/0f0b1e13e6ae8248b7d1be89f7e54a49f013060c/README.md#L452-L456.
+"""
 
 from __future__ import annotations
 
