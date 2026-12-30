@@ -125,7 +125,9 @@ def two_stage_simulator(
         x_meta=True,
         z_meta=False,
         sus_th_depth=1,
-        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        bp_params=BpParams(
+            osd_order=0, osd_method="osd0", schedule="serial", serial_schedule_order=[6, 5, 4, 3, 2, 1, 0]
+        ),
         analog_info=False,
         analog_tg=False,
         hx=pcm,
@@ -168,8 +170,8 @@ def test_single_stage_initialization(single_stage_analog_simulator: SingleShotSi
     assert res[1] is not None
 
 
-def test_two_state_initialization(two_stage_simulator: SingleShotSimulator) -> None:
-    """Test two stage single shot simultation initialization."""
+def test_two_stage_initialization_with_serial_order(two_stage_simulator: SingleShotSimulator) -> None:
+    """A serial order over the data qubits works with both syndrome and meta checks."""
     res = two_stage_simulator._two_stage_decoding(  # ruff:ignore[private-member-access]
         z_syndrome_w_err=np.array([0, 0, 0]), x_syndrome_w_err=np.array([0, 0, 0])
     )

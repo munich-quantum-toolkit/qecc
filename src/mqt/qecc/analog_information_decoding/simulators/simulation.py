@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from timeit import default_timer as timer
 from typing import TYPE_CHECKING, Any
 
@@ -554,21 +555,17 @@ class SingleShotSimulator:
         self,
     ) -> None:
         """Set up syndrome repair, data decoding, and the final round with perfect measurements."""
+        # Meta decoders act on check outcomes, so the data-qubit order does not apply.
+        meta_params = replace(self.bp_params, serial_schedule_order=None)
         # A meta decoder already accounts for measurement noise on the side it repairs.
         x_syndr_channel = self.x_syndr_error_channel
         z_syndr_channel = self.z_syndr_error_channel
         if self.z_meta and self.Mz is not None:
-            self.mx_bp = self.get_decoder(
-                pcm=self.Mz,
-                channel_probs=self.x_syndr_error_channel,
-            )
+            self.mx_bp = make_bposd_decoder(self.Mz, self.x_syndr_error_channel, meta_params)
             x_syndr_channel = np.zeros_like(self.x_syndr_error_channel)
 
         if self.x_meta and self.Mx is not None:
-            self.mz_bp = self.get_decoder(
-                pcm=self.Mx,
-                channel_probs=self.z_syndr_error_channel,
-            )
+            self.mz_bp = make_bposd_decoder(self.Mx, self.z_syndr_error_channel, meta_params)
             z_syndr_channel = np.zeros_like(self.z_syndr_error_channel)
 
         x_err_channel = self.x_bit_err_channel + self.y_bit_err_channel
@@ -596,8 +593,12 @@ class SingleShotSimulator:
         pcm: NDArray[np.int32] | csr_matrix,
         channel_probs: NDArray[np.float64],
     ) -> BpOsdDecoder:
-        """Initialize a BP+OSD decoder for the given check matrix and channel probabilities."""
-        return make_bposd_decoder(pcm, channel_probs, self.bp_params)
+        """Initialize a BP+OSD decoder, scheduling virtual bits after the data qubits."""
+        params = self.bp_params
+        order = params.serial_schedule_order
+        if order is not None and len(order) == self.n and pcm.shape[1] > self.n:
+            params = replace(params, serial_schedule_order=[*order, *range(self.n, pcm.shape[1])])
+        return make_bposd_decoder(pcm, channel_probs, params)
 
     def construct_analog_pcms(self) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
         """Constructs apcm = [H | I_m] where I_m is the m x m identity matrix."""
