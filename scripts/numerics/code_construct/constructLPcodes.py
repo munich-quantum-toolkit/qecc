@@ -27,5 +27,5 @@ a1 = pt.array([
 
 qcode = LiftedHgp(lift_parameter=32, a=a1, b=a1)
 params = code_params(qcode.hx, qcode.hz)
-np.savetxt(f"./lp_{params}_hz.txt", qcode.hz.toarray(), fmt="%d")
-np.savetxt(f"./lp_{params}_hx.txt", qcode.hx.toarray(), fmt="%d")
+np.savetxt(f"./lp_{params}_hz.txt", qcode.hz, fmt="%d")
+np.savetxt(f"./lp_{params}_hx.txt", qcode.hx, fmt="%d")

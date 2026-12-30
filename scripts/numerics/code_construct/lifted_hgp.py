@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 
 import ldpc.protograph as pt
 import numpy as np
-from scipy.sparse import csr_matrix
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -48,8 +47,8 @@ class LiftedHgp:
 
         self.lift_parameter = lift_parameter
 
-        self.hx = csr_matrix(self.hx_proto.to_binary(lift_parameter), dtype=np.uint8)
-        self.hz = csr_matrix(self.hz_proto.to_binary(lift_parameter), dtype=np.uint8)
+        self.hx = self.hx_proto.to_binary(lift_parameter)
+        self.hz = self.hz_proto.to_binary(lift_parameter)
 
     @property
     def protograph(self) -> pt.array:
@@ -99,8 +98,8 @@ class BiasTailoredLiftedProduct:
         temp2 = pt.hstack([pt.zeros(lhgp.hz1_proto.shape), lhgp.hx2_proto])
         self.hz_proto = pt.vstack([temp1, temp2])
 
-        self.hx = csr_matrix(self.hx_proto.to_binary(lift_parameter), dtype=np.uint8)
-        self.hz = csr_matrix(self.hz_proto.to_binary(lift_parameter), dtype=np.uint8)
+        self.hx = self.hx_proto.to_binary(lift_parameter)
+        self.hz = self.hz_proto.to_binary(lift_parameter)
 
     @property
     def protograph(self) -> pt.array:

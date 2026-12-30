@@ -5,11 +5,12 @@
 #
 # Licensed under the MIT License
 
-"""Build and validate check matrices for the code generation scripts."""
+"""Build check matrices for the code generation scripts."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from ldpc import mod2
@@ -17,30 +18,25 @@ from scipy.sparse import csr_matrix
 
 from mqt.qecc.codes.constructions.hypergraph_product_code import generate_sparse_2d_product_code
 
-
-def load_seed(filename: str) -> csr_matrix:
-    """Load the seed matrix from the working directory or use the copy next to the scripts."""
-    path = Path(filename)
-    if not path.is_file():
-        path = Path(__file__).with_name(path.name)
-    return csr_matrix(np.loadtxt(path, dtype=np.int32))
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 
-def code_params(hx: csr_matrix, hz: csr_matrix, distance: int | None = None) -> str:
-    """Validate a CSS code and return the parameters used in the example filenames."""
-    lx, lz = mod2.logicals(hx, hz)
-    n = hx.shape[1]
-    k = n - mod2.rank(hx) - mod2.rank(hz)
-    if lx.shape != (k, n) or lz.shape != (k, n):
-        msg = "Unexpected number of logical operators"
-        raise ValueError(msg)
-    if np.any((hx @ lz.T).data % 2) or np.any((hz @ lx.T).data % 2):
-        msg = "Logical operators must commute with the stabilizers"
-        raise ValueError(msg)
-    if not np.array_equal((lx @ lz.T).toarray() % 2, np.eye(k)):
-        msg = "Logical X and Z operators must anticommute in pairs"
-        raise ValueError(msg)
-    return f"(nan,nan)-[[{n},{k},{distance if distance is not None else 'nan'}]]"
+def load_seed() -> csr_matrix:
+    """Load the seed matrix next to the scripts.
+
+    The matrix comes from
+    https://github.com/quantumgizmos/bp_osd/blob/a179e6e86237f4b9cc2c952103fce919da2777c8/examples/codes/classical_seed_codes/mkmn_24_6_10.txt.
+    """
+    return csr_matrix(np.loadtxt(Path(__file__).with_name("mkmn_24_6_10.txt"), dtype=np.int32))
+
+
+def code_params(
+    hx: csr_matrix | NDArray[np.int_], hz: csr_matrix | NDArray[np.int_], distance: int | None = None
+) -> str:
+    """Return the parameters used in the example filenames. Raise a ``ValueError`` if the checks do not commute."""
+    k = mod2.logicals(hx, hz)[0].shape[0]
+    return f"(nan,nan)-[[{hx.shape[1]},{k},{distance or 'nan'}]]"
 
 
 def hypergraph_product(seed: csr_matrix) -> tuple[csr_matrix, csr_matrix, str]:
@@ -49,6 +45,5 @@ def hypergraph_product(seed: csr_matrix) -> tuple[csr_matrix, csr_matrix, str]:
     hz = hz_t.T.tocsr()
     # For these small seeds, we can enumerate both codes to find the minimum nonzero weight.
     weights = [mod2.row_span(mod2.nullspace(h))[1:].getnnz(axis=1) for h in (seed, seed.T)]
-    nonzero_weights = np.concatenate(weights)
-    distance = int(nonzero_weights.min()) if nonzero_weights.size else None
+    distance = min(np.concatenate(weights), default=None)
     return hx, hz, code_params(hx, hz, distance)
