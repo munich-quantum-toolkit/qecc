@@ -28,15 +28,19 @@ if TYPE_CHECKING:
     from .data_utils import BpParams
 
 
-# Names from BpParams that ldpc does not know. It accepts its own names in any case, with or without underscores.
-_LDPC_NAMES = {
-    **dict.fromkeys(("minimum_sum", "minimum sum", "min sum", "ms"), "MinSum"),
-    **dict.fromkeys(("prod_sum", "prod sum", "ps"), "ProductSum"),
-    **dict.fromkeys(("parallel", "p"), "SingleScanFlooding"),
-    **dict.fromkeys(("serial", "s"), "SerialVerticalBitwise"),
-    "osd0": "OSD_0",
+# The numeric aliases in BpParams have a different meaning for each option.
+_BP_METHODS = {
+    **dict.fromkeys(("minimum_sum", "minimum sum", "min sum", "ms", "1"), "MinSum"),
+    **dict.fromkeys(("prod_sum", "prod sum", "ps", "0"), "ProductSum"),
+}
+_SCHEDULES = {
+    **dict.fromkeys(("parallel", "p", "0"), "SingleScanFlooding"),
+    **dict.fromkeys(("serial", "s", "1"), "SerialVerticalBitwise"),
+}
+_OSD_METHODS = {
+    **dict.fromkeys(("osd0", "0"), "OSD_0"),
     **dict.fromkeys(("exhaustive", "e"), "OSD_E"),
-    **dict.fromkeys(("combination_sweep", "cs"), "OSD_CS"),
+    **dict.fromkeys(("combination_sweep", "cs", "1"), "OSD_CS"),
 }
 
 
@@ -50,19 +54,16 @@ def make_bposd_decoder(
     A zero iteration limit allows one iteration per column of the check matrix.
     OSD uses the log-likelihood ratios from the last BP iteration.
     """
-    check_update, schedule, osd_method = (
-        _LDPC_NAMES.get(name.lower(), name) for name in (params.bp_method, params.schedule, params.osd_method)
-    )
     order = params.serial_schedule_order
     return BpOsdDecoder(
         cast("ArrayLike", pcm),
         channel_probs=channel_probs,
         max_iterations=params.max_bp_iter or pcm.shape[1],
-        check_update=check_update,
+        check_update=_BP_METHODS.get(params.bp_method.lower(), params.bp_method),
         min_sum_normalization=params.ms_scaling_factor,
-        schedule=schedule,
+        schedule=_SCHEDULES.get(params.schedule.lower(), params.schedule),
         layers=[[i] for i in order] if order is not None else None,
-        osd_method=osd_method,
+        osd_method=_OSD_METHODS.get(params.osd_method.lower(), params.osd_method),
         osd_order=params.osd_order,
         llr_history="final",
         precision="f64",

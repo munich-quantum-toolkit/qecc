@@ -115,6 +115,8 @@ def test_set_analog_syndrome(atd: AnalogTannergraphDecoder, error_channel: NDArr
     "params",
     [
         BpParams(),
+        BpParams(bp_method="0", schedule="0", osd_method="0", osd_order=0),
+        BpParams(bp_method="1", schedule="1", osd_method="1", osd_order=1),
         BpParams(bp_method="ps", max_bp_iter=0, schedule="serial", serial_schedule_order=[4, 3, 2, 1, 0]),
         BpParams(max_bp_iter=1, osd_method="exhaustive", osd_order=1),
         BpParams(max_bp_iter=1, osd_method="combination_sweep", osd_order=1),
