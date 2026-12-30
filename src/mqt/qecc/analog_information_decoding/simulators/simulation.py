@@ -286,7 +286,7 @@ class SingleShotSimulator:
         If meta checks are activated, we apply the single-stage decoding method.
         This is complemented by either analog_tg decoding or standard decoding of the single stage matrix.
 
-        Otherwise, we apply the decoding methods to the standard check matrices, hence the meta code is not used.
+        Without meta checks, virtual bits account for measurement errors.
         """
         # for convenience
         x_err_channel = self.x_bit_err_channel + self.y_bit_err_channel
@@ -300,7 +300,7 @@ class SingleShotSimulator:
                 bit_err_channel=z_err_channel,
                 sigma=self.sigma_z,
             )
-        else:  # do not use x meta checks, just decode with noisy syndrome on standard check matrix
+        else:
             z_decoded, self.z_bp_iters = self._decode_ss_no_meta(
                 syndrome_w_err=z_syndrome_w_err,
                 analog_tg_decoder=self.z_abpd,
@@ -316,7 +316,7 @@ class SingleShotSimulator:
                 bit_err_channel=x_err_channel,
                 sigma=self.sigma_x,
             )
-        else:  # do not use x meta checks, just decode with noisy syndrome on check matrix or analog_tg method
+        else:
             x_decoded, self.x_bp_iters = self._decode_ss_no_meta(
                 syndrome_w_err=x_syndrome_w_err,
                 analog_tg_decoder=self.x_abpd,
@@ -334,8 +334,7 @@ class SingleShotSimulator:
     ) -> tuple[NDArray[np.int32], int]:
         """Decoding of syndrome without meta checks.
 
-        We use the analog tanner graph for hard syndromes too, with sigma = 0. If the check matrix has redundant
-        checks, a noisy hard syndrome can match no data error, and OSD then needs the virtual nodes to find a solution.
+        The virtual bits let OSD explain a noisy syndrome even when it violates redundant checks.
         """
         decoded = self._analog_tg_decoding(
             decoder=analog_tg_decoder,
@@ -489,29 +488,20 @@ class SingleShotSimulator:
         bit_err_channel: NDArray[np.float64],
         sigma: float,
     ) -> NDArray[np.int32]:
-        """Decodes the noisy analog syndrome using the analog tanner graph and BPOSD.
+        """Decode on the augmented check matrix and return only the data correction.
 
-        First, the channel probabilities need to be set according to the analog syndrome s.t. the decoder is
-        initialized properly.
-        Only the first n bits of the decoding estimate returned by the decoder are true estimates,
-        the other bits are acting as 'virtual checks' and thus excluded from the result.
-        The bit_err_channel is supposed to be the error channel for the n physical bits as usual.
+        Hard syndromes use the measurement probabilities set at initialization.
+        Analog measurements supply a new probability for each virtual bit in each round.
         """
-        analog_channel = get_virtual_check_init_vals(analog_syndrome, sigma)
-        decoder.update_channel_probs(np.hstack((bit_err_channel, analog_channel)))
-        # only first n bit are data so only return those
+        if self.analog_tg:
+            analog_channel = get_virtual_check_init_vals(analog_syndrome, sigma)
+            decoder.update_channel_probs(np.hstack((bit_err_channel, analog_channel)))
         return np.asarray(decoder.decode(hard_syndrome)[: self.n], dtype=np.int32)
 
     def _single_stage_setup(
         self,
     ) -> None:
-        """Sets up the single stage decoding.
-
-        * BPOSD decoders for the single-stage check matrices (cf Higgot & Breuckmann) are setup in case
-        there is a meta code for the respective side.
-        * BPOSD decoders for the check matrices Hx/Hz are set up for the last, perfect round
-        * In case analog_tg is activated, BPOSD for the analog tanner graph is setup
-        """
+        """Set up joint data and measurement decoding and the final round with perfect measurements."""
         # X-syndrome sx = Hz*ex
         # x_syndr_error == error on Hz => corrected with Mz
 
@@ -537,8 +527,7 @@ class SingleShotSimulator:
 
         self.x_abpd = self.get_decoder(
             pcm=self.z_apcm,
-            # second part dummy, needs to be updated for each syndrome
-            channel_probs=np.hstack((x_err_channel, np.zeros(self.Hz.shape[0]))),
+            channel_probs=np.hstack((x_err_channel, self.x_syndr_error_channel)),
         )
         self.x_bpd = self.get_decoder(
             pcm=self.Hz,
@@ -554,8 +543,7 @@ class SingleShotSimulator:
 
         self.z_abpd = self.get_decoder(
             pcm=self.x_apcm,
-            # second part dummy, needs to be updated for each syndrome
-            channel_probs=np.hstack((z_err_channel, np.zeros(self.Hx.shape[0]))),
+            channel_probs=np.hstack((z_err_channel, self.z_syndr_error_channel)),
         )
         self.z_bpd = self.get_decoder(
             pcm=self.Hx,
@@ -565,32 +553,28 @@ class SingleShotSimulator:
     def _two_stage_setup(
         self,
     ) -> None:
-        """Sets up the two stage decoding.
-
-            * In case meta codes are present, BPOSD decoders for the meta codes are setup
-            * In case analo_tg is active, BPOSD decoders for the analog tanner graph are setup
-            * Additionally, BPOSD for Hx, Hz are setup for the final round
-        :return:
-        """
-        # used to decode errors in Hz == x-syndrome errors with x_synd_error rate
+        """Set up syndrome repair, data decoding, and the final round with perfect measurements."""
+        # A meta decoder already accounts for measurement noise on the side it repairs.
+        x_syndr_channel = self.x_syndr_error_channel
+        z_syndr_channel = self.z_syndr_error_channel
         if self.z_meta and self.Mz is not None:
             self.mx_bp = self.get_decoder(
                 pcm=self.Mz,
                 channel_probs=self.x_syndr_error_channel,
             )
+            x_syndr_channel = np.zeros_like(self.x_syndr_error_channel)
 
-        # used to decode errors in Hx
         if self.x_meta and self.Mx is not None:
             self.mz_bp = self.get_decoder(
                 pcm=self.Mx,
                 channel_probs=self.z_syndr_error_channel,
             )
+            z_syndr_channel = np.zeros_like(self.z_syndr_error_channel)
 
         x_err_channel = self.x_bit_err_channel + self.y_bit_err_channel
         self.x_abpd = self.get_decoder(
             pcm=self.z_apcm,
-            channel_probs=np.hstack((x_err_channel, np.zeros(self.Hz.shape[0]))),
-            # second part dummy, needs to be updated for each syndrome
+            channel_probs=np.hstack((x_err_channel, x_syndr_channel)),
         )
         self.x_bpd = self.get_decoder(
             pcm=self.Hz,
@@ -600,8 +584,7 @@ class SingleShotSimulator:
         z_err_channel = self.z_bit_err_channel + self.y_bit_err_channel
         self.z_abpd = self.get_decoder(
             pcm=self.x_apcm,
-            # second part dummy, needs to be updated for each syndrome
-            channel_probs=np.hstack((z_err_channel, np.zeros(self.Hx.shape[0]))),
+            channel_probs=np.hstack((z_err_channel, z_syndr_channel)),
         )
         self.z_bpd = self.get_decoder(
             pcm=self.Hx,

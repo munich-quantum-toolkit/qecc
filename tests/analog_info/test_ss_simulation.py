@@ -443,10 +443,11 @@ def _hard_syndrome_simulator(
     single_stage: bool,
     seed: int = 1,
     mx: NDArray[np.int32] | None = None,
+    per: float = 0.05,
 ) -> SingleShotSimulator:
     return SingleShotSimulator(
         codename="toric3",
-        per=0.05,
+        per=per,
         ser=0.05,
         single_stage=single_stage,
         seed=seed,
@@ -483,15 +484,18 @@ def test_hard_syndrome_sample(
 
 
 @pytest.mark.parametrize("single_stage", [True, False])
+@pytest.mark.parametrize(("per", "weight"), [(0.05, 1), (0.0, 3)])
 def test_hard_syndrome_error_gives_no_data_correction(
-    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool, per: float, weight: int
 ) -> None:
-    """A single violated check of the toric code matches no data error, so the decoder must not correct any data."""
+    """A lone violated toric check or three violations without data noise require no data correction."""
     hx, hz = toric_code_checks
-    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage)
+    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, per=per)
     decode = sim._single_stage_decoding if single_stage else sim._two_stage_decoding  # ruff:ignore[private-member-access]
-    for x_syndrome, z_syndrome in zip(np.eye(hz.shape[0]), np.eye(hx.shape[0]), strict=True):
-        x_decoded, z_decoded = decode(x_syndrome, z_syndrome)
+    for start in range(hx.shape[0] - weight + 1):
+        syndrome = np.zeros(hx.shape[0], dtype=np.int32)
+        syndrome[start : start + weight] = 1
+        x_decoded, z_decoded = decode(syndrome, syndrome)
         assert not x_decoded.any()
         assert not z_decoded.any()
 
