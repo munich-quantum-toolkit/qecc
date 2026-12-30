@@ -444,9 +444,11 @@ def _hard_syndrome_simulator(
     hz: NDArray[np.int32],
     single_stage: bool,
     seed: int = 1,
-    mx: NDArray[np.int32] | None = None,
+    with_meta: bool = False,
     per: float = 0.05,
 ) -> SingleShotSimulator:
+    # Each qubit belongs to two X checks, so the product of all X checks is the identity.
+    mx = np.ones((1, hx.shape[0]), dtype=np.int32) if with_meta else None
     return SingleShotSimulator(
         codename="toric3",
         per=per,
@@ -454,7 +456,7 @@ def _hard_syndrome_simulator(
         single_stage=single_stage,
         seed=seed,
         bias=np.array([1.0, 1.0, 1.0]),
-        x_meta=mx is not None,
+        x_meta=with_meta,
         z_meta=False,
         sus_th_depth=2,
         bp_params=BpParams(osd_order=0, osd_method="osd0"),
@@ -476,23 +478,24 @@ def test_hard_syndrome_sample(
     with_meta: bool,
 ) -> None:
     """Decoding with hard syndrome noise needs no standard deviation of analog syndrome noise."""
-    hx, hz = toric_code_checks
-    # Each qubit belongs to two X checks, so the product of all X checks is the identity.
-    mx = np.ones((1, hx.shape[0]), dtype=np.int32) if with_meta else None
-    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, mx=mx)
+    sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=single_stage, with_meta=with_meta)
     x_fail, z_fail = sim._single_sample()  # ruff:ignore[private-member-access]
     assert isinstance(x_fail, bool)
     assert isinstance(z_fail, bool)
 
 
 @pytest.mark.parametrize("single_stage", [True, False])
-@pytest.mark.parametrize(("per", "weight"), [(0.05, 1), (0.0, 3)])
+@pytest.mark.parametrize(("per", "weight", "with_meta"), [(0.05, 1, False), (0.0, 3, False), (0.0, 3, True)])
 def test_hard_syndrome_error_gives_no_data_correction(
-    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool, per: float, weight: int
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]],
+    single_stage: bool,
+    per: float,
+    weight: int,
+    with_meta: bool,
 ) -> None:
     """A lone violated toric check or three violations without data noise require no data correction."""
     hx, hz = toric_code_checks
-    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, per=per)
+    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, per=per, with_meta=with_meta)
     decode = sim._single_stage_decoding if single_stage else sim._two_stage_decoding  # ruff:ignore[private-member-access]
     for start in range(hx.shape[0] - weight + 1):
         syndrome = np.zeros(hx.shape[0], dtype=np.int32)

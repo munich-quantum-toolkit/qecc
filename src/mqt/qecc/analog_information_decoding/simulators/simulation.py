@@ -557,21 +557,16 @@ class SingleShotSimulator:
         """Set up syndrome repair, data decoding, and the final round with perfect measurements."""
         # Meta decoders act on check outcomes, so the data-qubit order does not apply.
         meta_params = replace(self.bp_params, serial_schedule_order=None)
-        # A meta decoder already accounts for measurement noise on the side it repairs.
-        x_syndr_channel = self.x_syndr_error_channel
-        z_syndr_channel = self.z_syndr_error_channel
         if self.z_meta and self.Mz is not None:
             self.mx_bp = make_bposd_decoder(self.Mz, self.x_syndr_error_channel, meta_params)
-            x_syndr_channel = np.zeros_like(self.x_syndr_error_channel)
 
         if self.x_meta and self.Mx is not None:
             self.mz_bp = make_bposd_decoder(self.Mx, self.z_syndr_error_channel, meta_params)
-            z_syndr_channel = np.zeros_like(self.z_syndr_error_channel)
 
         x_err_channel = self.x_bit_err_channel + self.y_bit_err_channel
         self.x_abpd = self.get_decoder(
             pcm=self.z_apcm,
-            channel_probs=np.hstack((x_err_channel, x_syndr_channel)),
+            channel_probs=np.hstack((x_err_channel, self.x_syndr_error_channel)),
         )
         self.x_bpd = self.get_decoder(
             pcm=self.Hz,
@@ -581,7 +576,7 @@ class SingleShotSimulator:
         z_err_channel = self.z_bit_err_channel + self.y_bit_err_channel
         self.z_abpd = self.get_decoder(
             pcm=self.x_apcm,
-            channel_probs=np.hstack((z_err_channel, z_syndr_channel)),
+            channel_probs=np.hstack((z_err_channel, self.z_syndr_error_channel)),
         )
         self.z_bpd = self.get_decoder(
             pcm=self.Hx,
