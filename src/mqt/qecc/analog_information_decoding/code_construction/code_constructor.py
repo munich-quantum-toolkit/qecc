@@ -17,12 +17,15 @@ from typing import TYPE_CHECKING, Any
 import ldpc.codes
 import numpy as np
 import scipy.io as sio
-from bposd.hgp import hgp
 from scipy import sparse
 
 from mqt.qecc import mod2
 
-from ...codes.constructions.hypergraph_product_code import generate_3d_product_code, generate_4d_product_code
+from ...codes.constructions.hypergraph_product_code import (
+    generate_3d_product_code,
+    generate_4d_product_code,
+    generate_sparse_2d_product_code,
+)
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -112,17 +115,12 @@ def create_code(
     checks: bool = False,
 ) -> None:
     """Create 4D code."""
-    # Construct initial 2 dim code
-    if constructor == "hgp":
-        code = hgp(seed_codes[0], seed_codes[1])
-    else:
+    if constructor != "hgp":
         msg = f"No constructor specified or the specified constructor {constructor} not implemented."
         raise ValueError(msg)
 
-    # Extend to 3D HGP
-    a1 = np.asarray(code.hx, dtype=np.int32)
-    a2 = np.asarray(code.hz, dtype=np.int32).T
-    res = generate_3d_product_code(a1, a2, seed_codes[2])
+    a1, a2 = generate_sparse_2d_product_code(seed_codes[0], seed_codes[1])
+    res = generate_3d_product_code(a1.toarray(), a2.toarray(), seed_codes[2])
 
     # Build 4D HGP code
     mx, hx, hz_t, mz_t = generate_4d_product_code(*res, seed_codes[3], checks=checks)

@@ -13,15 +13,18 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from ldpc.bposd_decoder import BpOsdDecoder
+from scipy.special import expit
 
 from mqt.qecc.analog_information_decoding.simulators.memory_experiment_v2 import (
     build_multiround_pcm,
     decode_multiround,
     move_syndrome,
 )
+from mqt.qecc.analog_information_decoding.utils.data_utils import BpParams
+from mqt.qecc.analog_information_decoding.utils.simulation_utils import make_bposd_decoder
 
 if TYPE_CHECKING:
+    from ldpc import BpOsdDecoder
     from numpy.typing import NDArray
     from scipy.sparse import csr_matrix
 
@@ -51,17 +54,10 @@ def channel_probs(repetitions: int, pcm: NDArray[np.int32]) -> NDArray[np.float6
 
 
 @pytest.fixture
-def decoder(channel_probs: NDArray[np.float64], h3d: NDArray[np.int32]) -> BpOsdDecoder:
+def decoder(channel_probs: NDArray[np.float64], h3d: csr_matrix) -> BpOsdDecoder:
     """Fixture for decoder."""
-    return BpOsdDecoder(
-        pcm=h3d.astype(np.int_),
-        channel_probs=channel_probs,
-        max_iter=15,
-        bp_method="minimum_sum",
-        osd_order=0,
-        osd_method="osd0",
-        ms_scaling_factor=0.5,
-    )
+    params = BpParams(max_bp_iter=15, osd_order=0, osd_method="osd0", ms_scaling_factor=0.5)
+    return make_bposd_decoder(h3d, channel_probs, params)
 
 
 def test_build_mr_pcm() -> None:
@@ -172,6 +168,7 @@ def test_hard_syndrome_decoding_restores_channel_after_last_round(
             last_round=last_round,
             check_block_size=pcm.shape[1] * repetitions,
         )
+        assert decoder.iter == 0
         if last_round:
-            assert np.allclose(decoder.channel_probs[-pcm.shape[0] :], 1e-15)
-    assert np.allclose(decoder.channel_probs, channel_probs)
+            assert np.all(expit(-decoder.log_prob_ratios[-pcm.shape[0] :]) < 1e-10)
+    assert np.allclose(expit(-decoder.log_prob_ratios), channel_probs)

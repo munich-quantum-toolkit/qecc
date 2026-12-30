@@ -10,24 +10,13 @@
 from __future__ import annotations
 
 import json
-import warnings
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 from scipy.sparse import csr_matrix
 
-# `sparse_code_constructor` imports `bposd`, whose source contains invalid escape
-# sequences. These raise a DeprecationWarning (Python <= 3.11) or a SyntaxWarning
-# (>= 3.12), and the exact message wording also changed across versions; under the
-# project's ``filterwarnings = ["error"]`` config any of them would turn the import
-# into a collection error. Ignore by warning category (robust across all supported
-# Python versions) while importing the module under test.
-with warnings.catch_warnings():
-    warnings.simplefilter("ignore", DeprecationWarning)
-    warnings.simplefilter("ignore", SyntaxWarning)
-    import mqt.qecc.analog_information_decoding.code_construction.sparse_code_constructor as scc
+import mqt.qecc.analog_information_decoding.code_construction.sparse_code_constructor as scc
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,24 +25,7 @@ if TYPE_CHECKING:
 
 
 def test_create_code_builds_valid_css_code_via_sparse_3d(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`create_code` must route through `generate_sparse_3d_product_code` and yield a valid CSS code.
-
-    This pins down the wiring after the HGP builders were centralized into
-    `codes.constructions.hypergraph_product_code`: `create_code` extends the
-    seed hypergraph-product code to a 3D product code and treats the first two
-    returned boundary maps as the (Hx, Hz) of a CSS code. A valid CSS code
-    requires ``Hx @ Hz.T == 0`` over GF(2).
-
-    The bposd hypergraph product and the file/subprocess side effects are
-    stubbed out so the test is deterministic and touches neither external
-    solvers nor the filesystem.
-    """
-    # Stand in for the bposd hypergraph product with a fixed valid 2-complex
-    # (Hx @ Hz.T = 0 mod 2), so `create_code` gets well-formed boundary maps.
-    hx_seed = np.array([[1, 1]], dtype=np.int32)
-    hz_seed = np.array([[1, 1], [1, 1]], dtype=np.int32)
-    monkeypatch.setattr(scc, "hgp", lambda _h1, _h2: SimpleNamespace(hx=hx_seed, hz=hz_seed))
-
+    """`create_code` builds commuting X and Z checks for the 3D product of three repetition codes."""
     captured: dict[str, NDArray[np.int32]] = {}
 
     def _capture(hx: csr_matrix, hz: csr_matrix, _codename: str) -> None:
@@ -65,14 +37,11 @@ def test_create_code_builds_valid_css_code_via_sparse_3d(monkeypatch: pytest.Mon
     monkeypatch.setattr(scc, "save_code", lambda **_kwargs: None)
 
     p = csr_matrix(np.array([[1, 1]], dtype=np.int32))
-    # seed_codes[0:2] are consumed by the stubbed `hgp`; seed_codes[2] (`p`) drives the
-    # 3D extension. Pass them all as csr_matrix to match the `list[csr_matrix]` signature.
-    scc.create_code("hgp", [csr_matrix(hx_seed), csr_matrix(hz_seed), p], "unit_test_code")
+    scc.create_code("hgp", [p, p, p], "unit_test_code")
 
     hx, hz = captured["hx"], captured["hz"]
-    assert hx.size > 0
-    assert hx.shape[1] == hz.shape[1]
-    # The extended code must be a valid CSS code.
+    assert hx.shape == (2, 9)
+    assert hz.shape == (12, 9)
     assert not np.any((hx @ hz.T) % 2)
 
 
@@ -85,9 +54,6 @@ def test_create_code_rejects_unknown_constructor() -> None:
 
 def test_create_code_saves_matrices_without_logicals(monkeypatch: pytest.MonkeyPatch) -> None:
     """`create_code` saves the check matrices also when it computes no logical operators."""
-    hx_seed = np.array([[1, 1]], dtype=np.int32)
-    hz_seed = np.array([[1, 1], [1, 1]], dtype=np.int32)
-    monkeypatch.setattr(scc, "hgp", lambda _h1, _h2: SimpleNamespace(hx=hx_seed, hz=hz_seed))
     monkeypatch.setattr(scc, "_store_code_params", lambda *_args: None)
     saved: list[tuple[str, object, object]] = []
     monkeypatch.setattr(
@@ -95,7 +61,7 @@ def test_create_code_saves_matrices_without_logicals(monkeypatch: pytest.MonkeyP
     )
 
     p = csr_matrix(np.array([[1, 1]], dtype=np.int32))
-    scc.create_code("hgp", [csr_matrix(hx_seed), csr_matrix(hz_seed), p], "c", compute_logicals=False)
+    scc.create_code("hgp", [p, p, p], "c", compute_logicals=False)
     assert saved == [("c", None, None)]
 
 
@@ -116,9 +82,6 @@ def test_store_code_params_creates_folder(tmp_path: Path, monkeypatch: pytest.Mo
 
 def test_create_code_stores_code_params(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With the default arguments, `create_code` writes the code parameters."""
-    hx_seed = np.array([[1, 1]], dtype=np.int32)
-    hz_seed = np.array([[1, 1], [1, 1]], dtype=np.int32)
-    monkeypatch.setattr(scc, "hgp", lambda _h1, _h2: SimpleNamespace(hx=hx_seed, hz=hz_seed))
     monkeypatch.setattr(scc, "save_code", lambda **_kwargs: None)
     folder = tmp_path / "codes" / "c"
 
@@ -128,6 +91,6 @@ def test_create_code_stores_code_params(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(scc, "create_outpath", create_outpath)
     p = csr_matrix(np.array([[1, 1]], dtype=np.int32))
-    scc.create_code("hgp", [csr_matrix(hx_seed), csr_matrix(hz_seed), p], "c")
+    scc.create_code("hgp", [p, p, p], "c")
     params = json.loads((folder / "code_params.txt").read_text(encoding="utf-8"))
     assert set(params) == {"n", "k"}

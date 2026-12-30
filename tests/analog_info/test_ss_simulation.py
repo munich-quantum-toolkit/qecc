@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from scipy.special import expit
 
 from mqt.qecc import CSSCode
 from mqt.qecc.analog_information_decoding.simulators import simulation
@@ -124,7 +125,9 @@ def two_stage_simulator(
         x_meta=True,
         z_meta=False,
         sus_th_depth=1,
-        bp_params=BpParams(osd_order=0, osd_method="osd0"),
+        bp_params=BpParams(
+            osd_order=0, osd_method="osd0", schedule="serial", serial_schedule_order=[6, 5, 4, 3, 2, 1, 0]
+        ),
         analog_info=False,
         analog_tg=False,
         hx=pcm,
@@ -167,8 +170,8 @@ def test_single_stage_initialization(single_stage_analog_simulator: SingleShotSi
     assert res[1] is not None
 
 
-def test_two_state_initialization(two_stage_simulator: SingleShotSimulator) -> None:
-    """Test two stage single shot simultation initialization."""
+def test_two_stage_initialization_with_serial_order(two_stage_simulator: SingleShotSimulator) -> None:
+    """A serial order over the data qubits works with both syndrome and meta checks."""
     res = two_stage_simulator._two_stage_decoding(  # ruff:ignore[private-member-access]
         z_syndrome_w_err=np.array([0, 0, 0]), x_syndrome_w_err=np.array([0, 0, 0])
     )
@@ -343,8 +346,8 @@ def test_two_stage_analog_tg_uses_channel_of_error_type(
 
     assert sim.x_abpd is not None
     assert sim.z_abpd is not None
-    assert np.allclose(np.asarray(sim.x_abpd.channel_probs)[:n], x_channel)
-    assert np.allclose(np.asarray(sim.z_abpd.channel_probs)[:n], z_channel)
+    assert np.allclose(expit(-sim.x_abpd.log_prob_ratios[:n]), x_channel)
+    assert np.allclose(expit(-sim.z_abpd.log_prob_ratios[:n]), z_channel)
 
 
 @pytest.mark.parametrize("single_stage", [True, False])
@@ -437,22 +440,29 @@ def test_constructor_writes_no_file(
 
 
 def _hard_syndrome_simulator(
-    hx: NDArray[np.int32], hz: NDArray[np.int32], single_stage: bool, seed: int = 1
+    hx: NDArray[np.int32],
+    hz: NDArray[np.int32],
+    single_stage: bool,
+    seed: int = 1,
+    with_meta: bool = False,
+    per: float = 0.05,
 ) -> SingleShotSimulator:
+    # Each qubit belongs to two X checks, so the product of all X checks is the identity.
+    mx = np.ones((1, hx.shape[0]), dtype=np.int32) if with_meta else None
     return SingleShotSimulator(
         codename="toric3",
-        per=0.05,
+        per=per,
         ser=0.05,
         single_stage=single_stage,
         seed=seed,
         bias=np.array([1.0, 1.0, 1.0]),
-        x_meta=False,
+        x_meta=with_meta,
         z_meta=False,
         sus_th_depth=2,
         bp_params=BpParams(osd_order=0, osd_method="osd0"),
         hx=hx,
         hz=hz,
-        mx=None,
+        mx=mx,
         mz=None,
         lx=None,
         lz=None,
@@ -461,14 +471,38 @@ def _hard_syndrome_simulator(
 
 
 @pytest.mark.parametrize("single_stage", [True, False])
+@pytest.mark.parametrize("with_meta", [True, False])
 def test_hard_syndrome_sample(
-    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]],
+    single_stage: bool,
+    with_meta: bool,
 ) -> None:
     """Decoding with hard syndrome noise needs no standard deviation of analog syndrome noise."""
-    sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=single_stage)
+    sim = _hard_syndrome_simulator(*toric_code_checks, single_stage=single_stage, with_meta=with_meta)
     x_fail, z_fail = sim._single_sample()  # ruff:ignore[private-member-access]
     assert isinstance(x_fail, bool)
     assert isinstance(z_fail, bool)
+
+
+@pytest.mark.parametrize("single_stage", [True, False])
+@pytest.mark.parametrize(("per", "weight", "with_meta"), [(0.05, 1, False), (0.0, 3, False), (0.0, 3, True)])
+def test_hard_syndrome_error_gives_no_data_correction(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]],
+    single_stage: bool,
+    per: float,
+    weight: int,
+    with_meta: bool,
+) -> None:
+    """A lone violated toric check or three violations without data noise require no data correction."""
+    hx, hz = toric_code_checks
+    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage, per=per, with_meta=with_meta)
+    decode = sim._single_stage_decoding if single_stage else sim._two_stage_decoding  # ruff:ignore[private-member-access]
+    for start in range(hx.shape[0] - weight + 1):
+        syndrome = np.zeros(hx.shape[0], dtype=np.int32)
+        syndrome[start : start + weight] = 1
+        x_decoded, z_decoded = decode(syndrome, syndrome)
+        assert not x_decoded.any()
+        assert not z_decoded.any()
 
 
 def test_same_seed_gives_same_samples(

@@ -41,8 +41,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "bposd>=1.6",
-  "ldpc>=2.3.10",
+  "ldpc>=3,<4",
   "matplotlib>=3.7.1",
   "matplotlib>=3.8; python_version>='3.12'",
   "matplotlib>=3.10.5; python_version>='3.14'",

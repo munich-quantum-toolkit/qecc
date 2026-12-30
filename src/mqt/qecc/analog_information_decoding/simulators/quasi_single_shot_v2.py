@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from ldpc.bposd_decoder import BpOsdDecoder
 from pymatching import Matching
+from scipy.sparse import csr_matrix
 
 from ..utils.data_utils import _check_convergence, check_code_params
 from ..utils.simulation_utils import (
@@ -25,6 +25,7 @@ from ..utils.simulation_utils import (
     get_sigma_from_syndr_er,
     get_signed_from_binary,
     is_logical_err,
+    make_bposd_decoder,
     save_results,
 )
 from .memory_experiment_v2 import (
@@ -87,7 +88,7 @@ class QssSimulator:
         :raises ValueError: if ``code_params["k"]`` is not positive.
         """
         check_code_params(code_params)
-        self.H = pcm
+        self.H = csr_matrix(pcm)
         self.data_err_rate = per
         self.syndr_err_rate = ser
         self.check_side = check_side
@@ -177,15 +178,7 @@ class QssSimulator:
             )  # assumes all sigmas are the same
         self.bp_iterations = 0
         if self.decoding_method == "bposd":
-            self.decoder = BpOsdDecoder(
-                pcm=self.H3D.astype(np.int_),
-                channel_probs=channel_probs,
-                max_iter=self.bp_params.max_bp_iter,
-                bp_method=self.bp_params.bp_method,
-                osd_order=self.bp_params.osd_order,
-                osd_method=self.bp_params.osd_method,
-                ms_scaling_factor=self.bp_params.ms_scaling_factor,
-            )
+            self.decoder = make_bposd_decoder(self.H3D, channel_probs, self.bp_params)
         elif self.decoding_method == "matching":
             weights = np.log((1 - channel_probs) / channel_probs)
             self.decoder = Matching(self.H3D, weights=weights)

@@ -89,7 +89,7 @@ def get_updated_decoder(
 
 def decode_multiround(
     syndrome: NDArray[np.int32],
-    pcm: NDArray[np.int32],
+    pcm: NDArray[np.int32] | csr_matrix,
     decoder: Any,  # ruff:ignore[any-type]
     channel_probs: NDArray[np.float64],  # needed for matching decoder does not have an update weights method
     repetitions: int,

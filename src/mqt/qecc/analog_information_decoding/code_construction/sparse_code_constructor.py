@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import scipy.io as sio
-from bposd.hgp import hgp
-from scipy import sparse
 from scipy.sparse import coo_matrix, csr_matrix
 
 from mqt.qecc.mod2 import rank
 
-from ...codes.constructions.hypergraph_product_code import generate_sparse_3d_product_code
+from ...codes.constructions.hypergraph_product_code import (
+    generate_sparse_2d_product_code,
+    generate_sparse_3d_product_code,
+)
 from . import code_constructor
 
 if TYPE_CHECKING:
@@ -107,18 +108,12 @@ def create_code(
     compute_logicals: bool = False,
 ) -> None:
     """Create code."""
-    # Construct initial 2 dim code
-    if constructor == "hgp":
-        code = hgp(seed_codes[0], seed_codes[1])
-    else:
+    if constructor != "hgp":
         msg = f"No constructor specified or the specified constructor {constructor} not implemented."
         raise ValueError(msg)
 
-    # Extend to 3D HGP
-    a1 = sparse.csr_matrix(code.hx)
-    a2 = sparse.csr_matrix(code.hz.T)
-    res = generate_sparse_3d_product_code(a1, a2, sparse.csr_matrix(seed_codes[2]))
-    hx, hz_t, mz_t = res
+    a1, a2 = generate_sparse_2d_product_code(seed_codes[0], seed_codes[1])
+    hx, hz_t, mz_t = generate_sparse_3d_product_code(a1, a2, seed_codes[2])
 
     hz = hz_t.transpose()
     mz = mz_t.transpose()

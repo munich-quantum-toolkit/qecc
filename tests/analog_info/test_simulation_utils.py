@@ -333,6 +333,13 @@ def test_generate_err() -> None:
     assert np.array_equal(res[0], expected[0])
     assert np.array_equal(res[1], expected[1])
 
+    # a certain X, Y or Z error flips the matching parts of the residual error
+    for pauli, (flips_x, flips_z) in enumerate([(1, 0), (1, 1), (0, 1)]):
+        channel = np.eye(3)[pauli][:, None] * np.ones(n)
+        res = generate_err(n, (channel[0], channel[1], channel[2]), residual)
+        assert np.array_equal(res[0], residual[0] ^ flips_x)
+        assert np.array_equal(res[1], residual[1] ^ flips_z)
+
 
 def test_get_sigma_from_syndr_er() -> None:
     """Test get_sigma_from_syndr_er function."""

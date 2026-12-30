@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from scipy.special import expit
 
 from mqt.qecc.analog_information_decoding.simulators import analog_tannergraph_decoding
 from mqt.qecc.analog_information_decoding.simulators.analog_tannergraph_decoding import (
@@ -35,9 +36,9 @@ def code_params() -> dict[str, int]:
 
 
 @pytest.fixture
-def error_channel() -> NDArray[np.int32]:
+def error_channel() -> NDArray[np.float64]:
     """Return error channel."""
-    return np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]).astype(np.int32)
+    return np.full(7, 0.1)
 
 
 @pytest.fixture
@@ -104,9 +105,30 @@ def test_set_analog_syndrome(atd: AnalogTannergraphDecoder, error_channel: NDArr
     expected = np.hstack([error_channel, expected_virtual_inits])
 
     res = atd.decode(analog_syndr)
-    assert np.array_equal(atd.bposd_decoder.channel_probs, expected)
-    assert res is not None
-    assert len(res) == 10
+    # All checks are satisfied, so BP returns the prior log-likelihood ratios without an iteration.
+    assert atd.bposd_decoder.iter == 0
+    assert np.allclose(expit(-atd.bposd_decoder.log_prob_ratios), expected, atol=0)
+    assert np.array_equal(res, np.zeros(10))
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        BpParams(),
+        BpParams(bp_method="0", schedule="0", osd_method="0", osd_order=0),
+        BpParams(bp_method="1", schedule="1", osd_method="1", osd_order=1),
+        BpParams(bp_method="ps", max_bp_iter=0, schedule="serial", serial_schedule_order=[4, 3, 2, 1, 0]),
+        BpParams(max_bp_iter=1, osd_method="exhaustive", osd_order=1),
+        BpParams(max_bp_iter=1, osd_method="combination_sweep", osd_order=1),
+    ],
+)
+def test_analog_reliability_changes_correction(params: BpParams) -> None:
+    """A weak signal favors a measurement error, while a strong signal favors a data error."""
+    pcm = np.array([[1, 1, 0], [0, 1, 1]], dtype=np.int32)
+    decoder = AnalogTannergraphDecoder(pcm, params, np.full(3, 0.1), sigma=0.5)
+    assert decoder.bposd_decoder.max_iterations == (params.max_bp_iter or 5)
+    assert np.array_equal(decoder.decode(np.array([-0.02, 1.0])), [0, 0, 0, 1, 0])
+    assert np.array_equal(decoder.decode(np.array([-1.0, 1.0])), [1, 0, 0, 0, 0])
 
 
 def test_atd_simulator_data_error_channels_setup(pcm: NDArray[np.int32], code_params: dict[str, int]) -> None:

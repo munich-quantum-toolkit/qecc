@@ -140,21 +140,6 @@ wheels = [
 ]
 
 [[package]]
-name = "bposd"
-version = "2.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "ldpc" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/2b/b6/f7ab7fe04535a6702a242b502f3ec0d1d9a3fb8199f119824d035a307cd1/bposd-2.1-py3-none-any.whl", hash = "sha256:27efe0d30c63d45999b78cedbb8d5f0bd2f8f5202ea055aed4883f6aa6615fd9", size = 16436, upload-time = "2025-01-12T14:07:03.304Z" },
-]
-
-[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1329,37 +1314,33 @@ wheels = [
 
 [[package]]
 name = "ldpc"
-version = "2.4.1"
+version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "pymatching" },
-    { name = "pytest" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "sinter" },
-    { name = "stim" },
-    { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ac/3d/1642f2456dc4c494ab1209b8da8a886cd4e82280839c8ef434294492738d/ldpc-2.4.1.tar.gz", hash = "sha256:729376026af4e46e550c333152f073dcf42224589380d309f38923e00736ceba", size = 1077057, upload-time = "2025-12-08T15:10:52.19Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/db/37528f37cf7919bbce5695e05336fc2f83019f4d433d2c2abe8975871450/ldpc-2.4.1-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:a15d944db7434a7435df512666b7b60e7c243809fa160f94bb9123009656c4dd", size = 1797083, upload-time = "2025-12-08T15:10:26.088Z" },
-    { url = "https://files.pythonhosted.org/packages/13/f8/702edc71d4d5a3e5eefb1a6c8b65993989de114eae7c452548efebff5cca/ldpc-2.4.1-cp311-cp311-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1af8949d463273bfec595411dbf98192510a80255844bac464a05b909939fc80", size = 8231235, upload-time = "2025-12-08T15:10:27.19Z" },
-    { url = "https://files.pythonhosted.org/packages/82/51/bc19ffc320d0cb6430c57c7c1e1457e4e8fb4ab3ae10883b28639a40f41a/ldpc-2.4.1-cp311-cp311-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:37028d9d045130b101f4fcedae3b7a4c04802633bf2b09927703d3a0604c8554", size = 8355639, upload-time = "2025-12-08T15:10:28.555Z" },
-    { url = "https://files.pythonhosted.org/packages/b2/b0/00dd384b4ff54c9b9ab8bfe7e52b212963831bef3d72547092a5cb77971c/ldpc-2.4.1-cp311-cp311-win_amd64.whl", hash = "sha256:602445197320d9dc9ce4a2af6e0661d8d303ef2cddea24b99bee6b51415a343e", size = 1741069, upload-time = "2025-12-08T15:10:30.218Z" },
-    { url = "https://files.pythonhosted.org/packages/ce/ee/157f674b39807af9a16a2d682b6993a3696709278c83fe9039356cbd5460/ldpc-2.4.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:4010c9ac9eff008c058dfa9f225325d5aed8b7a0b55ec0975a737fc7352aa301", size = 1795380, upload-time = "2025-12-08T15:10:32.459Z" },
-    { url = "https://files.pythonhosted.org/packages/ca/b3/491228c3ee52889be6dbc9d3dbc1cff7f81d7174154dff564307fa76d694/ldpc-2.4.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6701b042f8d505f205c7fe39820566513f1191ed04413e0968bb54bfbc6f0086", size = 8122834, upload-time = "2025-12-08T15:10:33.59Z" },
-    { url = "https://files.pythonhosted.org/packages/d6/b0/a480113901c689b73087406f0a09a2206de2c71e2b791257802362bd5b12/ldpc-2.4.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b49b8b14413ec0d4c68c4f5a9bcaff0232363aed71652a75ed6af1234c58031b", size = 8266025, upload-time = "2025-12-08T15:10:35.163Z" },
-    { url = "https://files.pythonhosted.org/packages/39/05/6b2cab8a9417d4de79bd67f281f420dd5862c1fe7b6f12b0910001d05938/ldpc-2.4.1-cp312-cp312-win_amd64.whl", hash = "sha256:1d7965b6c3dc53ac0bc852e3769516a4b4a2756f26c6a683ea675c1e1771da42", size = 1736143, upload-time = "2025-12-08T15:10:36.837Z" },
-    { url = "https://files.pythonhosted.org/packages/bf/fb/f370df5080ee59316244cef6f8b88391fbd392fe8f702f116138bc57d804/ldpc-2.4.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:08ebc2e6cde49b1c0645a0eab8e2b4a843935858daeb3fd86598119c9c3a6d99", size = 1790660, upload-time = "2025-12-08T15:10:39.551Z" },
-    { url = "https://files.pythonhosted.org/packages/3e/94/3f92b7f2c5f073e11b900b6af540534a77ea968e048131dd403576b1fd1f/ldpc-2.4.1-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:07ecf26a3ffe5ffddd6bbe5d6c4c764d11753664379b566a86e136a4a6f9dd59", size = 8111488, upload-time = "2025-12-08T15:10:40.76Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/72/7502708d32e54e1a220967c92429b1ee056aaca34d22018573251e16c91a/ldpc-2.4.1-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9a77bcfd3570bc3cda0c429ba9e5b3a4404c422228d3b6fcc1b0e7dee6493cdf", size = 8250654, upload-time = "2025-12-08T15:10:42.639Z" },
-    { url = "https://files.pythonhosted.org/packages/f0/8a/c92b85dd756121a699ce94c3ea15c6222a6613b1d3e3564de45b5d59a92d/ldpc-2.4.1-cp313-cp313-win_amd64.whl", hash = "sha256:5790180b77c588a72d2bf828b4e38e6f85c5e9dae967420c6b2ac7c317b3bd83", size = 1733849, upload-time = "2025-12-08T15:10:43.878Z" },
-    { url = "https://files.pythonhosted.org/packages/11/85/4e69e11161b26f3a84c3bfbf9f8d450f67db4ec1ba85e19a05b48933ddf0/ldpc-2.4.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:73c59007646cb2256711240e42a857dfda3c65c099c4b8c45d99857d8737e803", size = 1812908, upload-time = "2025-12-08T15:10:46.566Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/8e/acc202ff674adbd7ea669bdebd3a25d79ef959580d00fc83abad15044651/ldpc-2.4.1-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c5a5359842a5be1bd026a887e4cdd77e8ba01c5ad70088fd50180715b60eac21", size = 8108700, upload-time = "2025-12-08T15:10:47.939Z" },
-    { url = "https://files.pythonhosted.org/packages/a1/5d/9b225037ffeae0ed37d8a7480d42896be062dfca77107f966e7dad04d40c/ldpc-2.4.1-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:569e9b6b13aa0165a49c6108eec3fda573054f62bb04927ff934c06ba5420c8e", size = 8226530, upload-time = "2025-12-08T15:10:49.235Z" },
-    { url = "https://files.pythonhosted.org/packages/1d/b0/bdf54742c088af7eeda98a79e27bf36f9c51f7fa674456c1ac1a4d5a2ebf/ldpc-2.4.1-cp314-cp314-win_amd64.whl", hash = "sha256:35426040ccbf633683009de0528eee06b4fa944ffdf13e6f89167770bc4fe10d", size = 1762702, upload-time = "2025-12-08T15:10:50.702Z" },
+    { url = "https://files.pythonhosted.org/packages/df/17/81d3d2b65367b35b75d916cd2eb3882fd69bb50f72d047a27a6427e6a14c/ldpc-3.0.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:d7726fec8c25fc0e0d8d8490f6509ac4ce7619bd748a04523c9bdb554026e2e7", size = 4729103, upload-time = "2026-12-27T10:07:08.349Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/f1/81d542c920b35e7cee2adc6b122a31d421980fa91b181980cac7e605fdb2/ldpc-3.0.0-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:83266223e1f47c46a6bc358a97be3bff608b4a20d8d06ce93b6098ea5388bc08", size = 8709822, upload-time = "2026-12-27T10:04:11.044Z" },
+    { url = "https://files.pythonhosted.org/packages/48/24/89d47dd113dd25e756ff9985ab3f788260826b318f2079fc1fc30a6e9912/ldpc-3.0.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:30b6f754ad764160d912384c2b11e93ba69c3342fa149064e53b291e27988f65", size = 10845764, upload-time = "2026-12-27T10:07:11.686Z" },
+    { url = "https://files.pythonhosted.org/packages/48/d8/d8a238d0446491565d5fc297b21e2e712086ff62fb58a68414c9815a0b10/ldpc-3.0.0-cp311-cp311-win_amd64.whl", hash = "sha256:afd95244516801f0036b42357f4183f2d4a4691dcea39e0fab03cf6774d2f995", size = 6911800, upload-time = "2026-12-27T10:07:14.075Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/73/8c9efcc1f759235489d0927a3796b740e0a7998b7719bacc3b5b1eba74e6/ldpc-3.0.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:fee5de2861614daf2c69c67cc74e0abf3e77cc4b9b6ae97bf1bce40bdf6848b3", size = 4725744, upload-time = "2026-12-27T10:07:15.876Z" },
+    { url = "https://files.pythonhosted.org/packages/16/39/6f30ee11f8b3835b47467499615083c9b196fa03bb733979e2f199e9c709/ldpc-3.0.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f7726f8e56fc777549bf8afc35b99e6ddefea413f32a43d646c5a701169625ad", size = 8671142, upload-time = "2026-12-27T10:04:13.201Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/f0/91a517c56960fc449ec45eafdf4dd4529015a83fa1f54d1001b9cc212dee/ldpc-3.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:41c062dfa0f68e263298ed96e6a93c4ea3ef0e579c98c9e260a05aa7960524b1", size = 10825989, upload-time = "2026-12-27T10:07:19.224Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/94/07b22a8da6ac7fefc81e9993456d208597b46c0fec0e610d87d2ee679883/ldpc-3.0.0-cp312-cp312-win_amd64.whl", hash = "sha256:44f69aa37cd3adc0867a1fef31cb3c596595286aa2d62ae3d5aa4fb3f82c1b19", size = 6914980, upload-time = "2026-12-27T10:07:21.278Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/88/d435b2e47abea9fd0fec5918636be99a9e9c076c98d5ecf008fe4ab34b00/ldpc-3.0.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:34affd19815f31c248da8585fe8078ea5aed9fd71ffe169634c9367a8c096e34", size = 4725895, upload-time = "2026-12-27T10:07:22.799Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/b8/60b16a3ce343df9e0b16fc04354bf128b4f669ea268987bf986014a89359/ldpc-3.0.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:88cd3ef5be219e0e1af419a692bfa6715b492019a7552b5152e02966826692c7", size = 8671226, upload-time = "2026-12-27T10:04:15.347Z" },
+    { url = "https://files.pythonhosted.org/packages/77/5f/4a7ba3bbd160647fe68f04499d296e8ff029e537bc5471be5db26983501b/ldpc-3.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:20ab7b559d6d1dff2112fa8f5335e6a3216f1afdf4611f61d58070ade7457b3f", size = 10826359, upload-time = "2026-12-27T10:07:26.027Z" },
+    { url = "https://files.pythonhosted.org/packages/75/06/6554498118b89e689b0be534c2a99c44750e8a9808515762bb9c1492a8b1/ldpc-3.0.0-cp313-cp313-win_amd64.whl", hash = "sha256:5b342a1b27696089df99c49b1e35dd6df0f1a595bea21a315d4209b1b019197d", size = 6914755, upload-time = "2026-12-27T10:07:28.192Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/05/33100c0351ab87021852963f7a4e214ff76c88c70c580d8d2eb5f00be153/ldpc-3.0.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:c4132590a9c0767401b16aee408594b6f7472450e48e89db65cb670cf1040a12", size = 4737274, upload-time = "2026-12-27T10:07:30.112Z" },
+    { url = "https://files.pythonhosted.org/packages/59/d7/a53ff357bfb4b2f4f217f350feb6fa8c92846653f06c99be86b1db89a8d0/ldpc-3.0.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1fb53fdaf5c6fa2af8587a6b345399a8980f03743b7c3317caad1e161fab5f3b", size = 8679137, upload-time = "2026-12-27T10:04:17.48Z" },
+    { url = "https://files.pythonhosted.org/packages/1b/5d/aec4ac54173705fd8c3e5b31133b43a1a62b8615e90499d04b6f9ac7bce7/ldpc-3.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:105ac3c9a0adbbc8ccd93b2e406c4097242c3bd8f1691faee2664c4249ca6309", size = 10826397, upload-time = "2026-12-27T10:07:33.266Z" },
+    { url = "https://files.pythonhosted.org/packages/54/ae/1b51b0679050077681314c4669b26e82e8f200d41a32004e2b624d6c6de2/ldpc-3.0.0-cp314-cp314-win_amd64.whl", hash = "sha256:e4369004ecf66047e4798e4e047e629ebe248080921d760756a202b8739df6be", size = 7125460, upload-time = "2026-12-27T10:07:35.402Z" },
+    { url = "https://files.pythonhosted.org/packages/09/69/208b03b8e7551075007fafdb35345478f2b57d87c73aad42d8c9a4f41785/ldpc-3.0.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:3ad874a545f5796641c3a081a42cb22a7b0de4b7fd4aae0ff6fcf1a2b4563449", size = 4737585, upload-time = "2026-12-27T10:07:37.246Z" },
+    { url = "https://files.pythonhosted.org/packages/53/22/1c821cdcb9f36fe413fbcce33f967eb229936b8d07f86fbf0f6974ad7efe/ldpc-3.0.0-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ec051c0b1147ce0a52fc45b3af8c24f57e2d047c19f03b78a55f5fa587462a4c", size = 8679103, upload-time = "2026-12-27T10:04:19.785Z" },
+    { url = "https://files.pythonhosted.org/packages/17/11/0dd84b907c79caff09d9c882772452ef8acb98c1e67e0c1b79ee9b464770/ldpc-3.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a4c607f4ecf4773b2e1574975671b3a00f1acc0f94312122d0367b2dd47ea34f", size = 10826419, upload-time = "2026-12-27T10:07:40.754Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/d5/7941ff1cb86ee8535e0f46869863df432966ea2da57976bb21977418f352/ldpc-3.0.0-cp315-cp315-win_amd64.whl", hash = "sha256:bbd01f771aad7a238c521943fd7cdec0987b94f132aa3755abfdfb3b09b95990", size = 7125457, upload-time = "2026-12-27T10:07:42.579Z" },
 ]
 
 [[package]]
@@ -1652,7 +1633,6 @@ name = "mqt-qecc"
 version = "2.1.1.dev0"
 source = { editable = "." }
 dependencies = [
-    { name = "bposd" },
     { name = "ldpc" },
     { name = "matplotlib" },
     { name = "multiprocess" },
@@ -1715,9 +1695,8 @@ docs = ">=3.14"
 
 [package.metadata]
 requires-dist = [
-    { name = "bposd", specifier = ">=1.6" },
     { name = "fastcore", marker = "extra == 'qsample'", specifier = ">=1.8.1" },
-    { name = "ldpc", specifier = ">=2.3.10" },
+    { name = "ldpc", specifier = ">=3,<4" },
     { name = "matplotlib", specifier = ">=3.7.1" },
     { name = "matplotlib", marker = "python_full_version >= '3.12'", specifier = ">=3.8" },
     { name = "matplotlib", marker = "python_full_version >= '3.13'", specifier = ">=3.10" },
