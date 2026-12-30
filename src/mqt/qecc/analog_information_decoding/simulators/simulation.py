@@ -591,7 +591,7 @@ class SingleShotSimulator:
         """Initialize a BP+OSD decoder, scheduling virtual bits after the data qubits."""
         params = self.bp_params
         order = params.serial_schedule_order
-        if order is not None and len(order) == self.n and pcm.shape[1] > self.n:
+        if order is not None:
             params = replace(params, serial_schedule_order=[*order, *range(self.n, pcm.shape[1])])
         return make_bposd_decoder(pcm, channel_probs, params)
 
