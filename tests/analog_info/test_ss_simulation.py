@@ -482,6 +482,20 @@ def test_hard_syndrome_sample(
     assert isinstance(z_fail, bool)
 
 
+@pytest.mark.parametrize("single_stage", [True, False])
+def test_hard_syndrome_error_gives_no_data_correction(
+    toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], single_stage: bool
+) -> None:
+    """A single violated check of the toric code matches no data error, so the decoder must not correct any data."""
+    hx, hz = toric_code_checks
+    sim = _hard_syndrome_simulator(hx, hz, single_stage=single_stage)
+    decode = sim._single_stage_decoding if single_stage else sim._two_stage_decoding  # ruff:ignore[private-member-access]
+    for x_syndrome, z_syndrome in zip(np.eye(hz.shape[0]), np.eye(hx.shape[0]), strict=True):
+        x_decoded, z_decoded = decode(x_syndrome, z_syndrome)
+        assert not x_decoded.any()
+        assert not z_decoded.any()
+
+
 def test_same_seed_gives_same_samples(
     toric_code_checks: tuple[NDArray[np.int32], NDArray[np.int32]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

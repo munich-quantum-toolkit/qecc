@@ -51,7 +51,9 @@ def _run_checks_scipy(
         raise RuntimeError(msg)
 
 
-def generate_sparse_2d_product_code(h1: csr_matrix, h2: csr_matrix) -> tuple[csr_matrix, csr_matrix]:
+def generate_sparse_2d_product_code(
+    h1: csr_matrix | NDArray[np.int32], h2: csr_matrix | NDArray[np.int32]
+) -> tuple[csr_matrix, csr_matrix]:
     """Build the boundary maps ``(hx, hz^T)`` of the hypergraph product of two seed check matrices.
 
     The first block of columns of each check matrix corresponds to pairs of

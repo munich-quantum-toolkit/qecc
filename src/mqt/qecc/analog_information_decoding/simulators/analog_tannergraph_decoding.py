@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from scipy.sparse import csr_matrix
 
 from ..utils import simulation_utils
 from ..utils.data_utils import calculate_error_rates, check_code_params, is_converged
@@ -157,9 +158,9 @@ class AtdSimulator:
         if bias is None:
             bias = np.array([1.0, 1.0, 1.0])
         self.rng = np.random.default_rng(seed)
-        self.Hx = hx
+        self.Hx = csr_matrix(hx)
         self.Lx = lx
-        self.Hz = hz
+        self.Hz = csr_matrix(hz)
         self.Lz = lz
         self.codename = codename
         self.data_err_rate = data_err_rate
@@ -218,13 +219,13 @@ class AtdSimulator:
         )
         self.x_decoder = AnalogTannergraphDecoder(
             error_channel=self.full_error_channel[0] + self.full_error_channel[1],  # x + y errors
-            pcm=self.Hz,
+            pcm=hz,
             sigma=self.x_sigma,
             bp_params=self.bp_params,
         )
         self.z_decoder = AnalogTannergraphDecoder(
             error_channel=self.full_error_channel[2] + self.full_error_channel[1],  # z + y errors
-            pcm=self.Hx,
+            pcm=hx,
             sigma=self.z_sigma,
             bp_params=self.bp_params,
         )

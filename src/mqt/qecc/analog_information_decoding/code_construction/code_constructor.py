@@ -119,7 +119,7 @@ def create_code(
         msg = f"No constructor specified or the specified constructor {constructor} not implemented."
         raise ValueError(msg)
 
-    a1, a2 = generate_sparse_2d_product_code(sparse.csr_matrix(seed_codes[0]), sparse.csr_matrix(seed_codes[1]))
+    a1, a2 = generate_sparse_2d_product_code(seed_codes[0], seed_codes[1])
     res = generate_3d_product_code(a1.toarray(), a2.toarray(), seed_codes[2])
 
     # Build 4D HGP code

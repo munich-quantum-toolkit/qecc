@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pymatching import Matching
+from scipy.sparse import csr_matrix
 
 from ..utils.data_utils import _check_convergence, check_code_params
 from ..utils.simulation_utils import (
@@ -87,7 +88,7 @@ class QssSimulator:
         :raises ValueError: if ``code_params["k"]`` is not positive.
         """
         check_code_params(code_params)
-        self.H = pcm
+        self.H = csr_matrix(pcm)
         self.data_err_rate = per
         self.syndr_err_rate = ser
         self.check_side = check_side

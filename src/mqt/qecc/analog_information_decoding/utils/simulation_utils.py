@@ -16,10 +16,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from ldpc import BpOsdDecoder
+from ldpc import BpOsdDecoder, mod2
 from scipy.special import erfc, erfcinv
-
-from mqt.qecc.mod2 import rank
 
 from .data_utils import calculate_error_rates, replace_inf
 
@@ -28,6 +26,18 @@ if TYPE_CHECKING:
     from scipy.sparse import csr_matrix
 
     from .data_utils import BpParams
+
+
+# Names from BpParams that ldpc does not know. It accepts its own names in any case, with or without underscores.
+_LDPC_NAMES = {
+    **dict.fromkeys(("minimum_sum", "minimum sum", "min sum", "ms"), "MinSum"),
+    **dict.fromkeys(("prod_sum", "prod sum", "ps"), "ProductSum"),
+    **dict.fromkeys(("parallel", "p"), "SingleScanFlooding"),
+    **dict.fromkeys(("serial", "s"), "SerialVerticalBitwise"),
+    "osd0": "OSD_0",
+    **dict.fromkeys(("exhaustive", "e"), "OSD_E"),
+    **dict.fromkeys(("combination_sweep", "cs"), "OSD_CS"),
+}
 
 
 def make_bposd_decoder(
@@ -40,27 +50,10 @@ def make_bposd_decoder(
     A zero iteration limit allows one iteration per column of the check matrix.
     OSD uses the log-likelihood ratios from the last BP iteration.
     """
-    check_update = params.bp_method
-    if check_update.lower() in {"minimum_sum", "minimum sum", "min_sum", "min sum", "ms", "1"}:
-        check_update = "MinSum"
-    elif check_update.lower() in {"product_sum", "prod_sum", "prod sum", "ps", "0"}:
-        check_update = "ProductSum"
-
-    schedule = params.schedule
-    if schedule.lower() in {"parallel", "p", "0"}:
-        schedule = "SingleScanFlooding"
-    elif schedule.lower() in {"serial", "s", "1"}:
-        schedule = "SerialVerticalBitwise"
+    check_update, schedule, osd_method = (
+        _LDPC_NAMES.get(name.lower(), name) for name in (params.bp_method, params.schedule, params.osd_method)
+    )
     order = params.serial_schedule_order
-
-    osd_method = params.osd_method
-    if osd_method.lower() in {"osd0", "0"}:
-        osd_method = "OSD_0"
-    elif osd_method.lower() in {"e", "exhaustive"}:
-        osd_method = "OSD_E"
-    elif osd_method.lower() in {"cs", "combination_sweep", "1"}:
-        osd_method = "OSD_CS"
-
     return BpOsdDecoder(
         cast("ArrayLike", pcm),
         channel_probs=channel_probs,
@@ -94,30 +87,13 @@ def alist2numpy(fname: str) -> NDArray[np.int32]:  # current original implementa
     return mat
 
 
-# Rewrite such that call signatures of check_logical_err_h
-# and check_logical_err_l are identical
 def check_logical_err_h(
-    check_matrix: NDArray[np.int32],
+    check_matrix: NDArray[np.int32] | csr_matrix,
     original_err: NDArray[np.int32],
-    decoded_estimate: NDArray[np.int32] | NDArray[np.uint8],
+    decoded_estimate: NDArray[np.integer],
 ) -> bool:
-    """Checks if the residual error is a logical error."""
-    _, n = check_matrix.shape
-
-    # compute residual err given original err
-    residual_err: NDArray[np.int32] = np.zeros((n, 1), dtype=np.int32)
-    for i in range(n):
-        residual_err[i][0] = original_err[i] ^ decoded_estimate[i]
-
-    ht = np.transpose(check_matrix)
-
-    htr = np.append(ht, residual_err, axis=1)
-
-    rank_ht = rank(check_matrix)  # rank A = rank A.T
-
-    rank_htr = rank(htr)
-
-    return (rank_ht < rank_htr) is True
+    """Checks if the residual error is a logical error, i.e., not in the row space of the check matrix."""
+    return not mod2.solve(check_matrix.T, original_err ^ decoded_estimate)[1]
 
 
 # L is a numpy array, residual_err is vector s.t. dimensions match
@@ -155,36 +131,13 @@ def generate_err(
     """
     if rng is None:
         rng = np.random.default_rng()
-    error_x = np.copy(residual_err[0])
-    error_z = np.copy(residual_err[1])
-    channel_probs_x = channel_probs[0]
-    channel_probs_y = channel_probs[1]
-    channel_probs_z = channel_probs[2]
-    residual_err_x = residual_err[0]
-    residual_err_z = residual_err[1]
-
-    for i in range(nr_qubits):
-        rand = rng.random()  # this returns a random float in [0,1)
-        # e.g. if err channel is p = 0.3, then an error will be applied if rand < p
-        if rand < channel_probs_z[i]:  # if probability for z error high enough, rand < p, apply
-            # if there is a z error on the i-th bit, flip the bit but take residual error into account
-            # nothing on x part - probably redundant anyways
-            error_z[i] = (residual_err_z[i] + 1) % 2
-        elif (  # if p = 0.3 then 0.3 <= rand < 0.6 is the same sized interval as rand < 0.3
-            channel_probs_z[i] <= rand < (channel_probs_z[i] + channel_probs_x[i])
-        ):
-            # X error
-            error_x[i] = (residual_err_x[i] + 1) % 2
-        elif (  # 0.6 <= rand < 0.9
-            (channel_probs_z[i] + channel_probs_x[i])
-            <= rand
-            < (channel_probs_x[i] + channel_probs_y[i] + channel_probs_z[i])
-        ):
-            # y error == both x and z error
-            error_z[i] = (residual_err_z[i] + 1) % 2
-            error_x[i] = (residual_err_x[i] + 1) % 2
-
-    return error_x, error_z
+    p_x, p_y, p_z = channel_probs
+    rand = rng.random(nr_qubits)
+    # Split [0, 1) into consecutive intervals for Z, X and Y errors, followed by no error.
+    err = rand < p_x + p_y + p_z
+    x_err = err & (rand >= p_z)
+    z_err = err & ((rand < p_z) | (rand >= p_z + p_x))
+    return residual_err[0] ^ x_err, residual_err[1] ^ z_err
 
 
 def get_analog_llr(analog_syndrome: NDArray[np.float64], sigma: float) -> NDArray[np.float64]:
@@ -228,15 +181,7 @@ def generate_syndr_err(channel_probs: NDArray[np.float64], rng: np.random.Genera
     """
     if rng is None:
         rng = np.random.default_rng()
-    error: NDArray[np.int32] = np.zeros_like(channel_probs, dtype=np.int32)
-
-    for i, p in np.ndenumerate(channel_probs):
-        rand = rng.random()
-
-        if rand < float(p):
-            error[i] = 1
-
-    return error
+    return (rng.random(channel_probs.shape) < channel_probs).astype(np.int32)
 
 
 def get_noisy_analog_syndrome(
@@ -253,15 +198,8 @@ def get_noisy_analog_syndrome(
     """
     if rng is None:
         rng = np.random.default_rng()
-    # compute signed syndrome: 1 = check satisfied, -1 = check violated. float needed for Gaussian sampling call
-    sgns: NDArray[np.float64] = np.where(
-        np.isclose(perfect_syndr, 0.0, atol=0.0),
-        np.ones_like(perfect_syndr),
-        np.full_like(perfect_syndr, -1.0),
-    ).astype(np.float64)
-
-    # sample from Gaussian with zero mean and sigma std. dev: ~N(0, sigma_sq)
-    return np.array(rng.normal(loc=sgns, scale=sigma, size=perfect_syndr.shape)).astype(np.float64)
+    # signed syndrome: 1 = check satisfied, -1 = check violated
+    return rng.normal(loc=1.0 - 2.0 * perfect_syndr, scale=sigma)
 
 
 def error_channel_setup(
